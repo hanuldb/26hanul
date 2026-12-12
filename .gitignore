@@ -1,0 +1,16 @@
+# OS / 편집기
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 로그
+*.log
+
+# 임시
+*.tmp
+test-out.txt
+
+# Node (테스트 도구용, 앱 실행/배포에는 불필요)
+node_modules/
+package.json
+package-lock.json

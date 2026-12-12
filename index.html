@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>성남고 교지 · 미게재 전문 아카이브</title>
+  <meta name="description" content="지면에 싣지 못한 교지 기사의 전문을 공개합니다." />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <!-- ===== 상단 신문형 헤더 ===== -->
+  <header class="masthead" id="masthead">
+    <div class="masthead__inner">
+      <button class="masthead__home" id="home-btn" type="button" aria-label="홈으로">
+        <span class="masthead__home-icon" aria-hidden="true">⌂</span>
+        <span class="masthead__home-text">홈</span>
+      </button>
+
+      <div class="masthead__center">
+        <h1 class="masthead__title" id="header-title">SUNGNAM HIGH SCHOOL</h1>
+        <p class="masthead__subtitle">미처 싣지 못한 교지의 전문</p>
+      </div>
+
+      <div class="masthead__right">
+        <span class="masthead__date" id="issue-date">February 2024</span>
+        <button class="masthead__gear" id="gear-btn" type="button" aria-label="관리자 설정">
+          <span aria-hidden="true">⚙</span>
+        </button>
+      </div>
+    </div>
+    <div class="masthead__rule" aria-hidden="true"></div>
+  </header>
+
+  <main class="layout">
+    <!-- ===== 열람 탭 ===== -->
+    <section id="reader-view" class="view view--active" aria-label="기사 열람">
+      <div class="reader__status" id="reader-status" role="status" aria-live="polite"></div>
+      <div class="article-grid" id="article-grid">
+        <!-- 기사 블록이 여기에 렌더링됩니다 -->
+      </div>
+    </section>
+
+    <!-- ===== 관리자 탭 ===== -->
+    <section id="admin-view" class="view" aria-label="관리자" hidden>
+      <!-- 로그인 화면 -->
+      <div class="admin-login" id="admin-login">
+        <div class="admin-login__card">
+          <h2 class="admin-login__heading">관리자 입장</h2>
+          <form id="login-form" class="admin-login__form">
+            <label class="admin-login__label" for="admin-password">비밀번호</label>
+            <input
+              type="password"
+              id="admin-password"
+              class="admin-login__input"
+              autocomplete="off"
+              placeholder="비밀번호를 입력하세요"
+              required
+            />
+            <button type="submit" class="btn btn--primary" id="login-submit">입장</button>
+            <p class="admin-login__error" id="login-error" role="alert" hidden></p>
+          </form>
+        </div>
+      </div>
+
+      <!-- 관리자 콘솔(로그인 후) -->
+      <div class="admin-console" id="admin-console" hidden>
+        <!-- Task 8에서 채워집니다 -->
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <small>성남고등학교 교지 · 미게재 전문 아카이브</small>
+  </footer>
+
+  <!-- 모듈 스크립트: 로드 순서 유지 -->
+  <script src="js/api.js"></script>
+  <script src="js/queue.js"></script>
+  <script src="js/reader.js"></script>
+  <script src="js/admin.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
