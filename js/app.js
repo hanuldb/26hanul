@@ -1,0 +1,164 @@
+/* =========================================================
+   app.js — SPA 컨트롤러
+   - 뷰 전환(열람 ↔ 관리자)
+   - 헤더 버튼(홈 / 톱니바퀴) 연결
+   - 큐 상태 토스트(저장 진행/성공/실패/수동복구) 표시
+   ========================================================= */
+
+window.App = (function () {
+  "use strict";
+
+  var readerView, adminView, homeBtn, gearBtn, toastEl;
+
+  function init() {
+    readerView = document.getElementById("reader-view");
+    adminView = document.getElementById("admin-view");
+    homeBtn = document.getElementById("home-btn");
+    gearBtn = document.getElementById("gear-btn");
+
+    // 하위 모듈 초기화
+    Admin.init();
+    Reader.init();
+
+    // 헤더 버튼
+    homeBtn.addEventListener("click", onHome);
+    gearBtn.addEventListener("click", onGear);
+
+    // 큐 상태 토스트
+    setupToast();
+
+    // 새로고침 후 미전송 큐 복원·재전송
+    WriteQueue.resume();
+  }
+
+  function showReader() {
+    readerView.classList.add("view--active");
+    readerView.hidden = false;
+    adminView.classList.remove("view--active");
+    adminView.hidden = true;
+    gearBtn.setAttribute("aria-pressed", "false");
+  }
+
+  function showAdmin() {
+    adminView.classList.add("view--active");
+    adminView.hidden = false;
+    readerView.classList.remove("view--active");
+    readerView.hidden = true;
+    gearBtn.setAttribute("aria-pressed", "true");
+    Admin.enter();
+  }
+
+  function onHome() {
+    if (adminView.classList.contains("view--active")) {
+      // 관리자 화면이면 열람으로 복귀하며 최신 데이터 반영
+      showReader();
+      Reader.refresh();
+    } else {
+      Reader.goHome();
+    }
+  }
+
+  function onGear() {
+    if (adminView.classList.contains("view--active")) {
+      showReader();
+    } else {
+      showAdmin();
+    }
+  }
+
+  /* ---------- 큐 상태 토스트 ---------- */
+  function setupToast() {
+    toastEl = document.createElement("div");
+    toastEl.className = "queue-toast";
+    toastEl.id = "queue-toast";
+    document.body.appendChild(toastEl);
+
+    WriteQueue.onChange(renderToast);
+
+    // 저장 성공/실패 훅(일시 알림)
+    window.onQueueDone = function () {
+      flash("저장 완료 · 변경사항이 게시에 반영됩니다(수십 초 내).", "success");
+    };
+    window.onQueueError = function (rec, err) {
+      if (err && err.code === "CONFLICT") {
+        flash("동일 요청에 다른 데이터가 감지되었습니다. 새로고침 후 다시 시도하세요.", "error");
+      }
+    };
+  }
+
+  function renderToast(list) {
+    if (!toastEl) return;
+    var active = list.filter(function (r) { return r.state !== "done"; });
+    toastEl.innerHTML = "";
+
+    if (!active.length) return;
+
+    active.forEach(function (rec) {
+      var item = document.createElement("div");
+      var cls = "queue-toast__item";
+      var msg;
+
+      switch (rec.state) {
+        case "sending":
+          cls += " is-pending"; msg = "변경사항을 전송하고 있습니다…"; break;
+        case "retry":
+          cls += " is-pending"; msg = "일시적 오류 · 보관 후 재전송 예정 (시도 " + rec.attempts + "회)"; break;
+        case "queued":
+          cls += " is-pending"; msg = "변경사항 보관 완료 · 전송 대기 중"; break;
+        case "manual":
+          cls += " is-error"; msg = "자동 전송 한도 도달 · '다시 전송'을 눌러 주세요."; break;
+        case "conflict":
+          cls += " is-error"; msg = "데이터 충돌 · 새로고침 후 재시도가 필요합니다."; break;
+        default:
+          cls += " is-pending"; msg = "처리 중…";
+      }
+
+      item.className = cls;
+      var p = document.createElement("div");
+      p.textContent = msg;
+      item.appendChild(p);
+
+      if (rec.state === "manual" || rec.state === "conflict") {
+        var retry = document.createElement("button");
+        retry.className = "btn btn--primary";
+        retry.textContent = "다시 전송";
+        retry.addEventListener("click", function () { WriteQueue.retryNow(rec.id); });
+        item.appendChild(retry);
+
+        var discard = document.createElement("button");
+        discard.className = "btn btn--danger";
+        discard.textContent = "폐기";
+        discard.style.marginLeft = "6px";
+        discard.addEventListener("click", function () {
+          if (confirm("이 저장 요청을 폐기할까요? 변경사항이 서버에 반영되지 않습니다.")) {
+            WriteQueue.discard(rec.id);
+          }
+        });
+        item.appendChild(discard);
+      }
+
+      toastEl.appendChild(item);
+    });
+  }
+
+  function flash(msg, kind) {
+    if (!toastEl) return;
+    var item = document.createElement("div");
+    item.className = "queue-toast__item is-" + (kind || "success");
+    item.textContent = msg;
+    toastEl.appendChild(item);
+    setTimeout(function () {
+      if (item.parentNode) item.parentNode.removeChild(item);
+    }, 5000);
+  }
+
+  return {
+    init: init,
+    showReader: showReader,
+    showAdmin: showAdmin
+  };
+})();
+
+document.addEventListener("DOMContentLoaded", function () {
+  App.init();
+});
