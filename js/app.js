@@ -8,7 +8,7 @@
 window.App = (function () {
   "use strict";
 
-  var readerView, adminView, homeBtn, gearBtn, toastEl;
+  var readerView, adminView, homeBtn, gearBtn, toastEl, pendingToasts;
 
   function init() {
     readerView = document.getElementById("reader-view");
@@ -71,6 +71,10 @@ window.App = (function () {
     toastEl = document.createElement("div");
     toastEl.className = "queue-toast";
     toastEl.id = "queue-toast";
+    toastEl.setAttribute("aria-live", "polite");
+    pendingToasts = document.createElement("div");
+    pendingToasts.className = "queue-toast__pending";
+    toastEl.appendChild(pendingToasts);
     document.body.appendChild(toastEl);
 
     WriteQueue.onChange(renderToast);
@@ -88,8 +92,9 @@ window.App = (function () {
 
   function renderToast(list) {
     if (!toastEl) return;
+    if (Admin.updateSaveState) Admin.updateSaveState(list);
     var active = list.filter(function (r) { return r.state !== "done"; });
-    toastEl.innerHTML = "";
+    pendingToasts.innerHTML = "";
 
     if (!active.length) return;
 
@@ -137,7 +142,7 @@ window.App = (function () {
         item.appendChild(discard);
       }
 
-      toastEl.appendChild(item);
+      pendingToasts.appendChild(item);
     });
   }
 

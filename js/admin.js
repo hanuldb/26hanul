@@ -32,7 +32,9 @@ window.Admin = (function () {
   "use strict";
 
   var loginEl, consoleEl, loginForm, pwInput, loginError, loginBtn;
-  var draft = null; // 편집 중 설정 사본
+  var draft = null;
+  var saveQueue = [];
+  var enqueueing = false;
 
   function init() {
     loginEl = document.getElementById("admin-login");
@@ -64,6 +66,7 @@ window.Admin = (function () {
   function showConsole() {
     loginEl.hidden = true;
     consoleEl.hidden = false;
+    pwInput.value = "";
     renderConsole();
   }
 
@@ -103,6 +106,7 @@ window.Admin = (function () {
 
   /* ---------- 콘솔 렌더 ---------- */
   function renderConsole() {
+    consoleEl.textContent = "관리자 설정을 불러오는 중…";
     // 최신 데이터 로드(관리자는 정적 스냅샷 기준으로 보기)
     Promise.all([API.getArticles(), API.getSettings()])
       .then(function (r) {
@@ -115,6 +119,7 @@ window.Admin = (function () {
           issueDate: settings.issueDate,
           blockColor: settings.blockColor,
           order: buildOrder(settings.order, articles),
+          publicationOrder: settings.order.slice(),
           colors: colors
         };
         consoleEl.innerHTML = "";
@@ -149,11 +154,12 @@ window.Admin = (function () {
 
     var actions = elDiv("admin-toolbar__actions");
 
-    var saveBtn = button("변경사항 저장", "btn btn--primary", onSave);
+    var saveBtn = button("", "btn btn--primary", onSave);
     saveBtn.id = "admin-save-btn";
+    setSaveButton(saveBtn);
     actions.appendChild(saveBtn);
 
-    actions.appendChild(button("미리보기(열람 탭)", "btn btn--ghost", function () {
+    actions.appendChild(button("열람으로 돌아가기", "btn btn--ghost", function () {
       App.showReader();
     }));
     actions.appendChild(button("로그아웃", "btn", logout));
@@ -169,19 +175,24 @@ window.Admin = (function () {
 
     var row = elDiv("settings-row");
 
-    row.appendChild(textField("헤더 제목", draft.headerTitle, function (v) { draft.headerTitle = v; }));
-    row.appendChild(textField("발행월 (예: February 2024)", draft.issueDate, function (v) { draft.issueDate = v; }));
+    row.appendChild(textField("admin-header-title", "헤더 제목", draft.headerTitle, function (v) { draft.headerTitle = v; }));
+    row.appendChild(textField("admin-issue-date", "발행 표시", draft.issueDate, function (v) { draft.issueDate = v; }));
 
     // 색상 피커
     var colorField = elDiv("settings-field");
     var lbl = document.createElement("label");
-    lbl.textContent = "블록 색상";
+    lbl.textContent = "기본 블록 색상";
+    lbl.htmlFor = "admin-block-color";
     var color = document.createElement("input");
+    color.id = lbl.htmlFor;
     color.type = "color";
     color.value = toHexColor(draft.blockColor);
     color.addEventListener("input", function () {
       draft.blockColor = color.value;
-      document.documentElement.style.setProperty("--green", color.value);
+      consoleEl.querySelectorAll(".order-item[data-default-color]").forEach(function (item) {
+        item.style.setProperty("--card-color", draft.blockColor);
+        item.querySelector("input[type=color]").value = draft.blockColor;
+      });
     });
     colorField.appendChild(lbl);
     colorField.appendChild(color);
@@ -194,12 +205,20 @@ window.Admin = (function () {
   /* ---------- 배치(순서) + 기사별 색상 조정 ---------- */
   function buildOrderSection(articles) {
     var sec = elDiv("admin-section");
-    sec.appendChild(sectionTitle("기사 배치 순서 · 블록 색상 (기사별)"));
+    sec.appendChild(sectionTitle("기사 배치와 색상"));
 
-    var hint = document.createElement("p");
-    hint.style.cssText = "font-size:0.8rem;color:#666;margin:0 0 10px;";
-    hint.textContent = "각 기사의 색상을 자유롭게 지정할 수 있습니다. '전역색'을 누르면 상단 공통 색상을 따릅니다.";
-    sec.appendChild(hint);
+    var controls = elDiv("order-controls");
+    var orderStatus = document.createElement("p");
+    orderStatus.className = "order-controls__status";
+    orderStatus.setAttribute("role", "status");
+    var resetOrder = button("무작위로 되돌리기", "btn btn--ghost", function () {
+      draft.publicationOrder = [];
+      draft.order = buildOrder([], articles);
+      redraw();
+    });
+    controls.appendChild(orderStatus);
+    controls.appendChild(resetOrder);
+    sec.appendChild(controls);
 
     var byId = {};
     articles.forEach(function (a) { byId[a.id] = a; });
@@ -213,6 +232,9 @@ window.Admin = (function () {
     }
 
     function redraw() {
+      var hasOrder = draft.publicationOrder.length > 0;
+      orderStatus.textContent = hasOrder ? "지정한 순서로 표시" : "무작위 순서로 표시";
+      resetOrder.disabled = !hasOrder;
       ul.innerHTML = "";
       draft.order.forEach(function (id, idx) {
         var a = byId[id];
@@ -220,42 +242,42 @@ window.Admin = (function () {
         var li = document.createElement("li");
         li.className = "order-item";
         li.style.setProperty("--card-color", effectiveColor(id));
+        li.toggleAttribute("data-default-color", !draft.colors[id]);
 
         var name = elDiv("order-item__title");
-        name.textContent = (idx + 1) + ". " + a.title;
+        name.textContent = hasOrder ? (idx + 1) + ". " + a.title : a.title;
         li.appendChild(name);
 
         // 기사별 색상 피커
         var colorWrap = elDiv("order-item__color");
-        colorWrap.style.cssText = "display:flex;align-items:center;gap:6px;";
         var picker = document.createElement("input");
         picker.type = "color";
         picker.value = toHexColor(effectiveColor(id));
-        picker.title = "이 기사 블록 색상";
-        picker.style.cssText = "width:34px;height:30px;padding:0;border:1px solid #d9d9d4;border-radius:4px;cursor:pointer;";
+        picker.setAttribute("aria-label", a.title + " 블록 색상");
         picker.addEventListener("input", function () {
           draft.colors[id] = picker.value;
+          li.removeAttribute("data-default-color");
           li.style.setProperty("--card-color", picker.value);
         });
         colorWrap.appendChild(picker);
 
-        var resetBtn = button("전역색", "", function () {
+        var resetBtn = button("기본색", "btn btn--ghost", function () {
           draft.colors[id] = "";
+          li.setAttribute("data-default-color", "");
           picker.value = toHexColor(draft.blockColor || "#2e7d32");
           li.style.setProperty("--card-color", effectiveColor(id));
         });
-        resetBtn.style.cssText = "font-size:0.7rem;padding:4px 6px;";
-        resetBtn.title = "전역 공통 색상 사용";
+        resetBtn.setAttribute("aria-label", a.title + " 기본 블록 색상 적용");
         colorWrap.appendChild(resetBtn);
         li.appendChild(colorWrap);
 
         var btns = elDiv("order-item__btns");
         var up = button("\u25B2", "", function () { move(idx, -1); });
         up.disabled = idx === 0;
-        up.title = "위로";
+        up.setAttribute("aria-label", a.title + " 위로 이동");
         var down = button("\u25BC", "", function () { move(idx, +1); });
         down.disabled = idx === draft.order.length - 1;
-        down.title = "아래로";
+        down.setAttribute("aria-label", a.title + " 아래로 이동");
         btns.appendChild(up);
         btns.appendChild(down);
         li.appendChild(btns);
@@ -270,7 +292,11 @@ window.Admin = (function () {
       var t = draft.order[idx];
       draft.order[idx] = draft.order[j];
       draft.order[j] = t;
+      draft.publicationOrder = draft.order.slice();
       redraw();
+      var movedControls = ul.children[j].querySelectorAll(".order-item__btns button");
+      var nextControl = movedControls[dir < 0 ? 0 : 1];
+      (nextControl.disabled ? movedControls[dir < 0 ? 1 : 0] : nextControl).focus();
     }
 
     redraw();
@@ -280,10 +306,21 @@ window.Admin = (function () {
 
   /* ---------- DB 보기(읽기 전용) ---------- */
   function buildDbSection(articles) {
-    var sec = elDiv("admin-section");
-    sec.appendChild(sectionTitle("기사 DB (읽기 전용 · 원문은 시트에서 편집)"));
+    var sec = document.createElement("details");
+    sec.className = "admin-section admin-db";
+    var summary = document.createElement("summary");
+    summary.className = "admin-section__title";
+    summary.textContent = "게시 기사 목록 · " + articles.length + "건";
+    sec.appendChild(summary);
+    var help = document.createElement("p");
+    help.className = "admin-db__help";
+    help.textContent = "기사 원문은 Google 스프레드시트에서 편집합니다.";
+    sec.appendChild(help);
 
     var wrap = elDiv("db-table-wrap");
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "게시 기사 표");
     var table = document.createElement("table");
     table.className = "db-table";
 
@@ -325,8 +362,10 @@ window.Admin = (function () {
       logout();
       return;
     }
+    if (enqueueing || saveQueue.length) return;
+    enqueueing = true;
     var saveBtn = document.getElementById("admin-save-btn");
-    if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "저장 요청 중…"; }
+    setSaveButton(saveBtn);
 
     // 전역색과 동일하거나 빈 색상은 payload 에서 제외(시트에 빈 값으로 저장 = 전역색 사용)
     var colors = {};
@@ -338,18 +377,39 @@ window.Admin = (function () {
       headerTitle: draft.headerTitle,
       issueDate: draft.issueDate,
       blockColor: draft.blockColor,
-      order: draft.order.slice(),
+      order: draft.publicationOrder.slice(),
       colors: colors
     };
 
     WriteQueue.enqueue("saveSettings", payload)
-      .then(function () {
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "변경사항 저장"; }
+      .then(function (record) {
+        if (!saveQueue.some(function (entry) { return entry.id === record.id; })) {
+          saveQueue.push(record);
+        }
       })
       .catch(function (err) {
-        alert("저장 요청을 큐에 넣지 못했습니다: " + (err.message || err));
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "변경사항 저장"; }
+        alert("저장 요청을 시작할 수 없습니다: " + (err.message || err));
+      })
+      .finally(function () {
+        enqueueing = false;
+        setSaveButton(document.getElementById("admin-save-btn"));
       });
+  }
+
+  function updateSaveState(records) {
+    saveQueue = records.filter(function (record) {
+      return record.action === "saveSettings" && record.state !== "done";
+    });
+    setSaveButton(document.getElementById("admin-save-btn"));
+  }
+
+  function setSaveButton(saveBtn) {
+    if (!saveBtn) return;
+    var blocked = saveQueue.some(function (record) {
+      return record.state === "manual" || record.state === "conflict";
+    });
+    saveBtn.disabled = enqueueing || saveQueue.length > 0;
+    saveBtn.textContent = blocked ? "저장 확인 필요" : (saveBtn.disabled ? "저장 중…" : "변경사항 저장");
   }
 
   /* ---------- 작은 DOM 유틸 ---------- */
@@ -363,11 +423,13 @@ window.Admin = (function () {
     b.addEventListener("click", onClick);
     return b;
   }
-  function textField(labelText, value, onInput) {
+  function textField(id, labelText, value, onInput) {
     var f = elDiv("settings-field");
     var l = document.createElement("label");
     l.textContent = labelText;
+    l.htmlFor = id;
     var i = document.createElement("input");
+    i.id = id;
     i.type = "text";
     i.value = value || "";
     i.addEventListener("input", function () { onInput(i.value); });
@@ -413,6 +475,7 @@ window.Admin = (function () {
     init: init,
     enter: enter,
     logout: logout,
-    refresh: renderConsole
+    refresh: renderConsole,
+    updateSaveState: updateSaveState
   };
 })();
