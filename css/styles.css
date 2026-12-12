@@ -352,11 +352,6 @@ body {
   outline: 2px solid var(--green);
   border-color: var(--green);
 }
-.admin-login__hint {
-  font-size: 0.78rem;
-  color: var(--muted);
-  margin: 2px 0 10px;
-}
 .admin-login__error {
   color: var(--danger);
   font-size: 0.85rem;
@@ -364,7 +359,7 @@ body {
 }
 
 /* ===== 관리자 콘솔 ===== */
-.admin-console { display: block; }
+.admin-login[hidden], .admin-console[hidden] { display: none; }
 .admin-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -382,6 +377,11 @@ body {
   font-size: 1.3rem;
 }
 .admin-toolbar__actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.admin-toolbar__actions .btn { min-height: 42px; }
+#admin-view :is(button, input, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--green-dark);
+  outline-offset: 3px;
+}
 
 .admin-section { margin-bottom: 28px; }
 .admin-section__title {
@@ -404,6 +404,7 @@ body {
 .settings-field { display: flex; flex-direction: column; gap: 4px; }
 .settings-field label { font-size: 0.8rem; font-weight: 600; }
 .settings-field input[type="text"] {
+  min-height: 40px;
   padding: 7px 10px;
   border: 1px solid var(--line);
   border-radius: 4px;
@@ -419,6 +420,8 @@ body {
 }
 
 /* 관리자 기사 표 */
+.admin-db summary { cursor: pointer; }
+.admin-db__help { margin: 0 0 12px; color: var(--muted); font-size: 0.85rem; }
 .db-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); }
 .db-table { border-collapse: collapse; width: 100%; font-size: 0.83rem; }
 .db-table th, .db-table td {
@@ -437,6 +440,15 @@ body {
 }
 
 /* 배치(순서) 조정 리스트 */
+.order-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.order-controls__status { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.order-controls button:disabled { opacity: 0.55; cursor: default; }
 .order-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .order-item {
   display: flex;
@@ -448,10 +460,20 @@ body {
   border-radius: 4px;
   padding: 8px 12px;
 }
-.order-item__title { flex: 1; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-item__title { flex: 1; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.order-item__color { display: flex; flex: none; align-items: center; gap: 6px; }
+.order-item__color input {
+  width: 38px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.order-item__color .btn { font-size: 0.8rem; padding: 6px 8px; }
 .order-item__btns { display: flex; gap: 4px; }
 .order-item__btns button {
-  width: 30px; height: 30px;
+  width: 36px; height: 36px;
   border: 1px solid var(--line);
   background: #fff;
   border-radius: 4px;
@@ -470,6 +492,8 @@ body {
   flex-direction: column;
   gap: 8px;
 }
+.queue-toast__pending { display: grid; gap: 8px; }
+.queue-toast__pending:empty { display: none; }
 .queue-toast__item {
   background: #fff;
   border-left: 4px solid var(--green);
@@ -514,6 +538,13 @@ body {
   .layout { padding: 16px 14px 48px; }
   .settings-row { flex-direction: column; align-items: stretch; }
   .settings-field input[type="text"] { min-width: 0; width: 100%; }
+  .admin-toolbar__actions { width: 100%; }
+  .admin-toolbar__actions .btn--primary { flex: 1 0 100%; }
+  .admin-toolbar__actions .btn:not(.btn--primary) { flex: 1; }
+  .order-item { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+  .order-item__title { grid-column: 1 / -1; }
+  .order-item__btns button { width: 44px; height: 44px; }
+  .queue-toast { left: 14px; right: 14px; bottom: 14px; max-width: none; }
 }
 
 @media (min-width: 641px) and (max-width: 980px) {
