@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Gowun+Batang:wght@400;700&family=Nanum+Gothic:wght@400;700&family=Nanum+Pen+Script&display=swap" />
-  <link rel="stylesheet" href="css/styles.css?v=20261214-unify" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-byline" />
 </head>
 <body>
   <!-- ===== 제호 위 띠 (스크롤해도 고정) ===== -->
@@ -61,9 +61,27 @@
   <main class="layout">
     <!-- ===== 열람 탭 ===== -->
     <section id="reader-view" class="view view--active" aria-label="기사 열람">
-      <div class="reader__viewmode" id="reader-viewmode" role="group" aria-label="보기 방식">
-        <button type="button" class="reader__viewmode-btn is-active" id="viewmode-article" aria-pressed="true">기사별</button>
-        <button type="button" class="reader__viewmode-btn" id="viewmode-section" aria-pressed="false">섹션별</button>
+      <!-- 검색과 보기 방식은 한 줄의 도구 모음. 아래 기사 2단과 좌우 끝이 맞는다 -->
+      <div class="reader__tools" id="reader-tools">
+        <div class="reader__search" id="reader-search" role="search" aria-label="기사 검색">
+          <select class="reader__search-field" id="search-field" aria-label="검색 기준">
+            <option value="title">기사명</option>
+            <option value="author">기자명</option>
+            <option value="section">섹션명</option>
+          </select>
+          <input
+            type="search"
+            class="reader__search-input"
+            id="search-input"
+            placeholder="기사 검색"
+            aria-label="검색어"
+            autocomplete="off"
+          />
+        </div>
+        <div class="reader__viewmode" id="reader-viewmode" role="group" aria-label="보기 방식">
+          <button type="button" class="reader__viewmode-btn is-active" id="viewmode-article" aria-pressed="true">기사별</button>
+          <button type="button" class="reader__viewmode-btn" id="viewmode-section" aria-pressed="false">섹션별</button>
+        </div>
       </div>
       <div class="reader__status" id="reader-status" role="status" aria-live="polite"></div>
       <div class="article-grid" id="article-grid">
@@ -105,10 +123,10 @@
   </footer>
 
   <!-- 모듈 스크립트: 로드 순서 유지 -->
-  <script src="js/api.js?v=20261214-improve"></script>
+  <script src="js/api.js?v=20261216-photos"></script>
   <script src="js/queue.js?v=20261214-improve"></script>
-  <script src="js/reader.js?v=20261214-unify"></script>
-  <script src="js/admin.js?v=20261214-unify"></script>
-  <script src="js/app.js?v=20261214-improve"></script>
+  <script src="js/reader.js?v=20261213-byline"></script>
+  <script src="js/admin.js?v=20261213-byline"></script>
+  <script src="js/app.js?v=20261213-byline"></script>
 </body>
 </html>
