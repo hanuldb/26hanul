@@ -9,7 +9,7 @@
 window.Reader = (function () {
   "use strict";
 
-  var gridEl, statusEl;
+  var readerEl, gridEl, statusEl;
   var state = { articles: [], settings: null };
   var loading = false;        // 중복 로드 방지(동시 호출 가드)
   var pendingReload = false;  // 로드 중 재요청이 오면 1회만 예약
@@ -20,21 +20,42 @@ window.Reader = (function () {
   var searchField = "title";  // "title"(기사명) | "author"(기자명) | "section"(섹션명)
   var searchQuery = "";       // 현재 검색어(소문자 정규화 전의 원본)
 
-  // 지면처럼 2단 편집, 좁은 화면은 1단
-  var twoColumns = window.matchMedia("(min-width: 821px)");
+  var measuredWidth = 0;
+  var columnCount = 1;
+  var detailId = 0;
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   // blockColor 가 이 값(시트·서버의 초기값)이면 "지정 안 함"으로 보고 지면 5색을 순환한다.
   var PAPER_PALETTE = "#2e7d32";
   var TONE_COUNT = 5; // css/styles.css 의 --tone-1 … --tone-5
 
   function init() {
+    readerEl = document.getElementById("reader-view");
     gridEl = document.getElementById("article-grid");
     statusEl = document.getElementById("reader-status");
-    twoColumns.addEventListener("change", function () { blocks.forEach(placeCards); });
+    updateColumns(gridEl.clientWidth);
+    if ("ResizeObserver" in window) {
+      new ResizeObserver(function (entries) { updateColumns(entries[0].contentRect.width); }).observe(gridEl);
+    } else {
+      window.addEventListener("resize", function () { updateColumns(gridEl.clientWidth); });
+    }
     setupViewMode();
     setupSearch();
     setupLightbox();
     return load();
+  }
+
+  function updateColumns(width) {
+    if (!width || measuredWidth === width) return;
+    measuredWidth = width;
+    var style = getComputedStyle(gridEl);
+    var minColumn = parseFloat(style.getPropertyValue("--article-column-min"));
+    var gap = parseFloat(style.columnGap) || 0;
+    var next = width >= 2 * minColumn + gap ? 2 : 1;
+    if (next === columnCount) return;
+    columnCount = next;
+    readerEl.dataset.columns = next;
+    blocks.forEach(placeCards);
   }
 
   /* ---------- 보기 방식 토글(기사별 / 섹션별) ---------- */
@@ -302,36 +323,28 @@ window.Reader = (function () {
 
   // 섹션별로 묶되 원래 순서를 보존. 섹션 없는 기사는 "기타"로 맨 뒤에.
   function groupBySection(list) {
-    var order = [];
-    var byName = {};
+    var byName = new Map();
     list.forEach(function (a) {
       var name = (a.section || "").trim() || UNCATEGORIZED;
-      if (!byName[name]) {
-        byName[name] = { name: name, articles: [] };
-        order.push(name);
-      }
-      byName[name].articles.push(a);
+      if (!byName.has(name)) byName.set(name, { name: name, articles: [] });
+      byName.get(name).articles.push(a);
     });
-    // "기타"는 항상 마지막
-    order.sort(function (x, y) {
-      if (x === UNCATEGORIZED) return 1;
-      if (y === UNCATEGORIZED) return -1;
-      return 0;
-    });
-    return order.map(function (name) { return byName[name]; });
+    var other = byName.get(UNCATEGORIZED);
+    byName.delete(UNCATEGORIZED);
+    var groups = Array.from(byName.values());
+    if (other) groups.push(other);
+    return groups;
   }
 
   // 카드를 좌·우 단에 번갈아 쌓는다(높이가 달라도 단 안에 빈칸이 생기지 않음)
   function placeCards(block) {
     // 섹션별 보기에서는 기사가 하나여도 다른 섹션과 단 너비를 맞춘다
-    var count = twoColumns.matches && (block.cards.length > 1 || viewMode === "section") ? 2 : 1;
-    var cols = [];
-    block.grid.innerHTML = "";
-    for (var i = 0; i < count; i++) {
-      cols.push(el("div", "article-col"));
-      block.grid.appendChild(cols[i]);
-    }
+    var count = block.cards.length > 1 || viewMode === "section" ? columnCount : 1;
+    if (block.columns === count) return;
+    block.columns = count;
+    var cols = Array.from({ length: count }, function () { return el("div", "article-col"); });
     block.cards.forEach(function (card, n) { cols[n % count].appendChild(card); });
+    block.grid.replaceChildren(...cols);
   }
 
   function el(tag, cls, text) {
@@ -346,59 +359,102 @@ window.Reader = (function () {
     card.setAttribute("data-id", a.id);
 
     // 헤더(제목 + 부제)
-    var head = el("div", "article-card__head");
+    var head = el("header");
     head.appendChild(el(headingTag || "h2", "article-card__title", a.title));
     if (a.subtitle) head.appendChild(el("p", "article-card__subtitle", a.subtitle));
     card.appendChild(head);
 
     var body = el("div", "article-card__body");
+    var panels = el("div", "article-card__panels");
+    var preview = el("div", "article-card__panel");
     var lede = String(a.lede || "").trim();
-    if (lede) body.appendChild(el("p", "article-card__lede", lede));
+    if (lede) preview.appendChild(el("p", "article-card__lede", lede));
 
     // 본문에서 [사진N] 표식이 가리키는 사진은 문단 위치에, 나머지는 본문 위에 둔다.
     var photos = a.photos && a.photos.length ? a.photos : (a.image ? [{ src: a.image, caption: "" }] : []);
     var usedInBody = bodyPhotoRefs(a.body);
-    var detail = el("div", "article-card__detail");
-    var inner = el("div", "detail__inner");
+    var detail = el("div", "article-card__panel");
+    detail.id = "article-detail-" + (++detailId);
+    detail.hidden = true;
     var gallery = el("div", "article-card__photos");
     photos.forEach(function (photo, i) {
-      if (usedInBody.indexOf(i + 1) === -1) gallery.appendChild(renderFigure(photo, a.id, i, photos));
+      if (usedInBody.indexOf(i + 1) === -1) gallery.appendChild(renderFigure(photo, i, photos));
     });
-    if (gallery.childElementCount) inner.appendChild(gallery);
+    if (gallery.childElementCount) detail.appendChild(gallery);
 
     var ft = el("div", "detail__fulltext");
     // 시트의 줄바꿈 한 번 = 문단 하나(빈 줄은 빈 문단으로 남겨 간격 유지)
     // 문단 안의 [사진N] 은 해당 위치에 사진을 끼워 넣고 표식 텍스트는 제거
     (a.body || "(본문이 등록되지 않았습니다.)").split(/\r?\n/).forEach(function (line) {
-      appendBodyLine(ft, line, photos, a.id);
+      appendBodyLine(ft, line, photos);
     });
-    inner.appendChild(ft);
-    if (a.source || a.author) inner.appendChild(renderByline(a.source, a.author));
+    detail.appendChild(ft);
+    if (a.source || a.author) detail.appendChild(renderByline(a.source, a.author));
     if (a.keywords && a.keywords.length) {
       var kwWrap = el("div", "article-card__keywords");
       a.keywords.forEach(function (k) { kwWrap.appendChild(el("span", "keyword", k)); });
-      inner.appendChild(kwWrap);
+      detail.appendChild(kwWrap);
     }
-    detail.appendChild(inner);
-    body.appendChild(detail);
+    panels.append(preview, detail);
+    body.appendChild(panels);
 
     var foot = el("div", "article-card__foot");
     var showBodyLabel = "본문 보기 ▾";
     var toggle = el("button", "article-card__toggle", showBodyLabel);
     toggle.type = "button";
     toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", detail.id);
     foot.appendChild(toggle);
     body.appendChild(foot);
 
     card.appendChild(body);
 
-    // 토글 동작
+    var activePanel = preview;
+    var finishPrevious;
     toggle.addEventListener("click", function () {
-      var open = card.classList.toggle("is-open");
-      toggle.setAttribute("aria-expanded", open ? "true" : "false");
-      toggle.textContent = open ? "접기 ▴" : showBodyLabel;
-      // 긴 글 끝에서 접으면 엉뚱한 위치에 남으므로 해당 기사 머리로 되돌린다
-      if (!open && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
+      var leaving = activePanel;
+      var opening = leaving === preview;
+      var entering = opening ? detail : preview;
+      var animate = !reducedMotion.matches && typeof panels.animate === "function";
+      var startHeight = panels.getBoundingClientRect().height;
+      var fromOpacity = getComputedStyle(leaving).opacity;
+      var toOpacity = entering.hidden ? 0 : getComputedStyle(entering).opacity;
+      if (finishPrevious) finishPrevious();
+
+      activePanel = entering;
+      entering.hidden = false;
+      entering.inert = false;
+      leaving.inert = true;
+      toggle.setAttribute("aria-expanded", String(opening));
+      toggle.textContent = opening ? "접기 ▴" : showBodyLabel;
+
+      if (animate) {
+        leaving.classList.add("article-card__panel--leaving");
+        panels.classList.add("is-animating");
+        var duration = opening ? 270 : 235;
+        var easing = "cubic-bezier(0.22, 0.8, 0.28, 1)";
+        var endHeight = entering.getBoundingClientRect().height;
+        var slide = panels.animate({ height: [startHeight + "px", endHeight + "px"] }, { duration: duration, easing: easing });
+        var fadeOut = leaving.animate({ opacity: [fromOpacity, 0] }, { duration: duration * 0.65, fill: "forwards" });
+        var fadeIn = entering.animate({ opacity: [toOpacity, 1] }, { duration: duration, easing: easing });
+        finishPrevious = function () {
+          leaving.hidden = true;
+          leaving.classList.remove("article-card__panel--leaving");
+          panels.classList.remove("is-animating");
+          slide.cancel();
+          fadeOut.cancel();
+          fadeIn.cancel();
+          finishPrevious = null;
+        };
+        slide.onfinish = finishPrevious;
+      } else {
+        leaving.hidden = true;
+      }
+
+      // 긴 본문 끝에서 접으면 해당 카드의 머리로 부드럽게 돌아간다.
+      if (!opening && card.getBoundingClientRect().top < 0) {
+        card.scrollIntoView({ block: "start", behavior: animate ? "smooth" : "auto" });
+      }
     });
 
     return card;
@@ -419,7 +475,7 @@ window.Reader = (function () {
   }
 
   // 본문 한 줄을 문단으로 추가하되, [사진N] 표식 자리에 사진을 끼워 넣는다
-  function appendBodyLine(container, line, photos, articleId) {
+  function appendBodyLine(container, line, photos) {
     var re = /\[\s*사진\s*(\d+)\s*\]/g;
     if (!re.test(line)) {
       container.appendChild(el("p", "", line.trim()));
@@ -432,7 +488,7 @@ window.Reader = (function () {
       var before = line.slice(last, m.index).trim();
       if (before) container.appendChild(el("p", "", before));
       var idx = parseInt(m[1], 10) - 1; // 1-기반 → 0-기반
-      if (photos[idx]) container.appendChild(renderFigure(photos[idx], articleId, idx, photos));
+      if (photos[idx]) container.appendChild(renderFigure(photos[idx], idx, photos));
       last = m.index + m[0].length;
     }
     var after = line.slice(last).trim();
@@ -440,8 +496,8 @@ window.Reader = (function () {
   }
 
   // 인화지 한 장(figure) + 선택 캡션(figcaption)
-  // articleId/photoIndex/photoSet: 클릭 시 라이트박스가 "그 기사의 사진들"만 넘긴다
-  function renderFigure(ph, articleId, photoIndex, photoSet) {
+  // 클릭 시 라이트박스가 그 기사의 사진들만 넘긴다
+  function renderFigure(ph, photoIndex, photoSet) {
     var fig = el("figure", "article-card__figure");
     var img = document.createElement("img");
     img.className = "article-card__thumb";
@@ -454,11 +510,11 @@ window.Reader = (function () {
     img.setAttribute("role", "button");
     img.setAttribute("tabindex", "0");
     img.setAttribute("aria-label", (ph.caption || "사진") + " 크게 보기");
-    img.addEventListener("click", function () { openLightbox(photoSet || [ph], photoIndex || 0); });
+    img.addEventListener("click", function () { openLightbox(photoSet, photoIndex); });
     img.addEventListener("keydown", function (ev) {
-      if (ev.key === "Enter" || ev.key === " " || ev.key === "Spacebar") {
+      if (ev.key === "Enter" || ev.key === " ") {
         ev.preventDefault();
-        openLightbox(photoSet || [ph], photoIndex || 0);
+        openLightbox(photoSet, photoIndex);
       }
     });
     fig.appendChild(img);
@@ -609,28 +665,17 @@ window.Reader = (function () {
   function goHome() {
     if (!gridEl) return;
     render(); // 재렌더(새 무작위 순서)
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: reducedMotion.matches ? "auto" : "smooth" });
   }
-
-  function refresh() { return load(); }
 
   return {
     init: init,
-    refresh: refresh,
+    refresh: load,
     goHome: goHome,
-    setViewMode: setViewMode,
-    getViewMode: function () { return viewMode; },
-    openLightbox: openLightbox,
-    closeLightbox: closeLightbox,
-    stepLightbox: stepLightbox,
-    lightboxIndex: function () { return lb ? lb.index : -1; },
-    lightboxSetLength: function () { return lb ? lb.set.length : 0; },
-    isLightboxOpen: function () { return !!(lb && lb.overlay.open); },
     PAPER_PALETTE: PAPER_PALETTE,
     isPaperPalette: isPaperPalette,
     paintBlock: paintBlock,
     toneHex: toneHex,
-    toneIndexOf: toneIndexOf,
-    _state: state
+    toneIndexOf: toneIndexOf
   };
 })();
