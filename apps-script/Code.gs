@@ -30,11 +30,15 @@ function prop_(key, dflt) {
   return (v === null || v === undefined || v === "") ? (dflt === undefined ? "" : dflt) : v;
 }
 
-var SHEET_ARTICLES = "Articles";
-var SHEET_SETTINGS = "Settings";
-// Headers: "사진" holds one-or-more photo lines ("URL | caption"); "색상" is per-article color.
+var SHEET_ARTICLES = "기사 아카이브";
+var SHEET_SETTINGS = "설정";
+var SHEET_ARTICLES_LEGACY = "Articles";
+var SHEET_SETTINGS_LEGACY = "Settings";
+// Headers: "사진" holds one-or-more photo lines ("URL | caption").
 // "이미지URL" is kept for backward compatibility (single legacy image).
-var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "색상", "게시여부", "사진", "섹션"];
+// "기자" is the author (who wrote the article), distinct from "출처" (source).
+// "id" stays a column but the app auto-fills it; the user never needs to type it.
+var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "게시여부", "사진", "섹션", "기자"];
 var PROCESSED_KEY_PREFIX = "req_"; // idempotency key storage (script properties)
 
 /* =========================================================
@@ -46,20 +50,55 @@ function getSpreadsheet_() {
   return SpreadsheetApp.openById(id);
 }
 
+/* Column index (0-based) of a header in ARTICLE_HEADERS; callers add 1 for 1-based ranges. */
+function articleCol_(name) { return ARTICLE_HEADERS.indexOf(name); }
+
+/* Find a sheet by its current name, else by a legacy name (renaming it in place to preserve
+   existing data). Returns null if neither exists. */
+function resolveSheet_(ss, name, legacyName) {
+  var sh = ss.getSheetByName(name);
+  if (sh) return sh;
+  if (legacyName) {
+    var legacy = ss.getSheetByName(legacyName);
+    if (legacy) {
+      legacy.setName(name);
+      return legacy;
+    }
+  }
+  return null;
+}
+
+/* Reconcile the Articles header row to ARTICLE_HEADERS without destroying populated data:
+   keep columns that already carry a header we still use (by NAME), and append any missing
+   header (e.g. 기자) as a new rightmost column. */
+function reconcileArticleHeaders_(sh) {
+  var lastCol = sh.getLastColumn();
+  var existing = lastCol >= 1 ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var changed = false;
+  var header = [];
+  for (var c = 0; c < lastCol; c++) header.push(String(existing[c] || ""));
+  for (var h = 0; h < ARTICLE_HEADERS.length; h++) {
+    var name = ARTICLE_HEADERS[h];
+    if (header.indexOf(name) === -1) { header.push(name); changed = true; }
+  }
+  if (changed || header.length !== lastCol) {
+    sh.getRange(1, 1, 1, header.length).setValues([header]);
+  }
+}
+
 function ensureSheets_() {
   var ss = getSpreadsheet_();
 
-  var articles = ss.getSheetByName(SHEET_ARTICLES);
+  var articles = resolveSheet_(ss, SHEET_ARTICLES, SHEET_ARTICLES_LEGACY);
   if (!articles) {
     articles = ss.insertSheet(SHEET_ARTICLES);
     articles.getRange(1, 1, 1, ARTICLE_HEADERS.length).setValues([ARTICLE_HEADERS]);
     articles.setFrozenRows(1);
   } else {
-    // repair/extend header row to the full width
-    articles.getRange(1, 1, 1, ARTICLE_HEADERS.length).setValues([ARTICLE_HEADERS]);
+    reconcileArticleHeaders_(articles);
   }
 
-  var settings = ss.getSheetByName(SHEET_SETTINGS);
+  var settings = resolveSheet_(ss, SHEET_SETTINGS, SHEET_SETTINGS_LEGACY);
   if (!settings) {
     settings = ss.insertSheet(SHEET_SETTINGS);
     settings.getRange(1, 1, 1, 2).setValues([["key", "value"]]);
@@ -83,19 +122,56 @@ function setup() {
 /* =========================================================
  * Read (build snapshot objects)
  * ========================================================= */
+/* Map {headerName: columnIndex0Based} from the actual header row of a sheet. */
+function headerIndexMap_(sh) {
+  var lastCol = sh.getLastColumn();
+  var map = {};
+  if (lastCol < 1) return map;
+  var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+  for (var c = 0; c < header.length; c++) {
+    var name = String(header[c] || "").trim();
+    if (name && !(name in map)) map[name] = c;
+  }
+  return map;
+}
+
+/* Build an article object keyed by ARTICLE_HEADERS, reading each value by header NAME
+   (never a fixed column number) so column order does not matter. */
+function articleObjFromRow_(row, idxMap) {
+  var obj = {};
+  for (var h = 0; h < ARTICLE_HEADERS.length; h++) {
+    var name = ARTICLE_HEADERS[h];
+    var ci = idxMap[name];
+    obj[name] = (ci != null && ci < row.length) ? row[ci] : "";
+  }
+  return obj;
+}
+
+/* A deterministic fallback id derived from an article's content, so a row with an empty
+   id can still be keyed/rendered by the reader. Never returns empty for a non-empty row. */
+function fallbackArticleId_(obj) {
+  var basis = String(obj["제목"] || "") + "|" + String(obj["부제"] || "") + "|" + String(obj["본문"] || "");
+  return "a" + hmac_(basis, "article-id").slice(0, 24);
+}
+
 function readArticles_() {
   var ss = ensureSheets_();
   var sh = ss.getSheetByName(SHEET_ARTICLES);
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return [];
-  var values = sh.getRange(2, 1, lastRow - 1, ARTICLE_HEADERS.length).getValues();
+  var lastCol = sh.getLastColumn();
+  var idxMap = headerIndexMap_(sh);
+  var values = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
   var list = [];
   for (var i = 0; i < values.length; i++) {
     var row = values[i];
-    if (!row[0] && !row[1]) continue; // skip empty rows
-    var obj = {};
-    for (var c = 0; c < ARTICLE_HEADERS.length; c++) obj[ARTICLE_HEADERS[c]] = row[c];
-    if (isArticlePublished_(obj["게시여부"])) list.push(obj);
+    var obj = articleObjFromRow_(row, idxMap);
+    if (!obj["id"] && !obj["제목"]) continue; // skip empty rows
+    var rowNumber = i + 2; // first data row is sheet row 2
+    if (sh.isRowHiddenByUser(rowNumber) === true) continue; // manually hidden in the sheet
+    if (!isArticlePublished_(obj["게시여부"])) continue;     // 게시여부 FALSE/off
+    if (!obj["id"] && obj["제목"]) obj["id"] = fallbackArticleId_(obj); // never emit empty id
+    list.push(obj);
   }
   return list;
 }
@@ -105,20 +181,25 @@ function isArticlePublished_(value) {
 }
 
 /* Admin-only read: every non-empty row INCLUDING hidden ones.
-   Mirrors readArticles_ but does NOT filter on the publish flag.
+   Mirrors readArticles_ but does NOT filter on the publish flag; annotates each row with
+   hiddenInSheet so the admin UI can flag rows hidden in the sheet.
    Reached only through a token-verified doPost action, never the public snapshot. */
 function readAllArticles_() {
   var ss = ensureSheets_();
   var sh = ss.getSheetByName(SHEET_ARTICLES);
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return [];
-  var values = sh.getRange(2, 1, lastRow - 1, ARTICLE_HEADERS.length).getValues();
+  var lastCol = sh.getLastColumn();
+  var idxMap = headerIndexMap_(sh);
+  var values = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
   var list = [];
   for (var i = 0; i < values.length; i++) {
     var row = values[i];
-    if (!row[0] && !row[1]) continue; // skip empty rows
-    var obj = {};
-    for (var c = 0; c < ARTICLE_HEADERS.length; c++) obj[ARTICLE_HEADERS[c]] = row[c];
+    var obj = articleObjFromRow_(row, idxMap);
+    if (!obj["id"] && !obj["제목"]) continue; // skip empty rows
+    var rowNumber = i + 2;
+    if (!obj["id"] && obj["제목"]) obj["id"] = fallbackArticleId_(obj);
+    obj.hiddenInSheet = sh.isRowHiddenByUser(rowNumber) === true;
     list.push(obj);
   }
   return list;
@@ -136,11 +217,19 @@ function readSettings_() {
       if (k) map[k] = values[i][1];
     }
   }
+  var colors = {};
+  if (map.colors != null && String(map.colors).trim()) {
+    try {
+      var parsed = JSON.parse(String(map.colors));
+      if (parsed && typeof parsed === "object") colors = parsed;
+    } catch (e) { colors = {}; }
+  }
   return {
     headerTitle: map.headerTitle || "SUNGNAM HIGH SCHOOL",
     issueDate: map.issueDate || "",
     blockColor: map.blockColor || "#2e7d32",
-    order: map.order || ""
+    order: map.order || "",
+    colors: colors
   };
 }
 
@@ -194,6 +283,8 @@ function doPost(e) {
     if (action === "listAllArticles") return handleListAllArticles_(body);
     if (action === "saveArticle") return handleSaveArticle_(body);
     if (action === "deleteArticle") return handleDeleteArticle_(body);
+    if (action === "uploadPhoto") return handleUploadPhoto_(body);
+    if (action === "markPhotoUnused") return handleMarkPhotoUnused_(body);
     return respond_({ status: "BAD_REQUEST", message: "unknown action: " + action });
   } catch (err) {
     return respond_({ status: "SERVER", message: String(err) });
@@ -304,7 +395,9 @@ function writeSettings_(data) {
     headerTitle: data.headerTitle != null ? String(data.headerTitle) : undefined,
     issueDate: data.issueDate != null ? String(data.issueDate) : undefined,
     blockColor: data.blockColor != null ? String(data.blockColor) : undefined,
-    order: Array.isArray(data.order) ? data.order.join(",") : undefined
+    order: Array.isArray(data.order) ? data.order.join(",") : undefined,
+    // per-article colors live in the Settings sheet (not an Articles column) as a JSON map
+    colors: (data.colors && typeof data.colors === "object") ? JSON.stringify(data.colors) : undefined
   };
 
   var lastRow = sh.getLastRow();
@@ -325,30 +418,6 @@ function writeSettings_(data) {
       sh.appendRow([key, pairs[key]]);
     }
   });
-
-  // per-article colors -> write into Articles sheet color column
-  if (data.colors && typeof data.colors === "object") {
-    writeArticleColors_(ss, data.colors);
-  }
-}
-
-function writeArticleColors_(ss, colors) {
-  var sh = ss.getSheetByName(SHEET_ARTICLES);
-  var lastRow = sh.getLastRow();
-  if (lastRow < 2) return;
-  var colorColIndex = ARTICLE_HEADERS.indexOf("색상") + 1; // 1-based
-  var idColIndex = 1;
-  var ids = sh.getRange(2, idColIndex, lastRow - 1, 1).getValues();
-  var current = sh.getRange(2, colorColIndex, lastRow - 1, 1).getValues();
-  var changed = false;
-  for (var i = 0; i < ids.length; i++) {
-    var id = String(ids[i][0] || "");
-    if (id && Object.prototype.hasOwnProperty.call(colors, id)) {
-      var newVal = String(colors[id] || "");
-      if (current[i][0] !== newVal) { current[i][0] = newVal; changed = true; }
-    }
-  }
-  if (changed) sh.getRange(2, colorColIndex, lastRow - 1, 1).setValues(current);
 }
 
 /* =========================================================
@@ -477,15 +546,14 @@ function handleDeleteArticle_(body) {
 
 function validateArticle_(data) {
   if (typeof data !== "object" || data === null) return { ok: false, message: "data format error" };
-  var color = String(data["색상"] != null ? data["색상"] : (data.color || ""));
-  if (color && !/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color)) {
-    return { ok: false, message: "color invalid" };
-  }
   if (String(data["제목"] != null ? data["제목"] : (data.title || "")).length > 300) {
     return { ok: false, message: "title too long" };
   }
   if (String(data["섹션"] != null ? data["섹션"] : (data.section || "")).length > 80) {
     return { ok: false, message: "section too long" };
+  }
+  if (String(data["기자"] != null ? data["기자"] : (data.author || "")).length > 120) {
+    return { ok: false, message: "author too long" };
   }
   if (String(data["본문"] != null ? data["본문"] : (data.body || "")).length > 50000) {
     return { ok: false, message: "body too long" };
@@ -493,9 +561,9 @@ function validateArticle_(data) {
   return { ok: true };
 }
 
-/* Map an incoming article object (Korean or JS keys) to a full header-width row. */
-function articleRowValues_(data) {
-  var pick = {
+/* Pick values for an incoming article object (Korean or JS keys), by header name. */
+function articlePick_(data) {
+  return {
     "id": data.id,
     "제목": data["제목"] != null ? data["제목"] : data.title,
     "부제": data["부제"] != null ? data["부제"] : data.subtitle,
@@ -504,15 +572,19 @@ function articleRowValues_(data) {
     "출처": data["출처"] != null ? data["출처"] : data.source,
     "핵심어": data["핵심어"] != null ? data["핵심어"] : data.keywords,
     "이미지URL": data["이미지URL"] != null ? data["이미지URL"] : data.image,
-    "색상": data["색상"] != null ? data["색상"] : data.color,
     "게시여부": data["게시여부"] != null ? data["게시여부"] : data.published,
     "사진": data["사진"] != null ? data["사진"] : data.photos,
-    "섹션": data["섹션"] != null ? data["섹션"] : data.section
+    "섹션": data["섹션"] != null ? data["섹션"] : data.section,
+    "기자": data["기자"] != null ? data["기자"] : data.author
   };
+}
+
+/* Map an incoming article object to a full ARTICLE_HEADERS-width row (used for fingerprinting). */
+function articleRowValues_(data) {
+  var pick = articlePick_(data);
   var row = [];
   for (var c = 0; c < ARTICLE_HEADERS.length; c++) {
-    var key = ARTICLE_HEADERS[c];
-    var v = pick[key];
+    var v = pick[ARTICLE_HEADERS[c]];
     if (Array.isArray(v)) v = v.join(", ");
     row.push(v == null ? "" : v);
   }
@@ -522,13 +594,38 @@ function articleRowValues_(data) {
 function writeArticleRow_(data) {
   var ss = ensureSheets_();
   var sh = ss.getSheetByName(SHEET_ARTICLES);
+  // Auto-fill id when empty but a title is present, so edit/reorder/hide keep matching it.
+  if (!String(data.id || "") && String(data["제목"] != null ? data["제목"] : (data.title || ""))) {
+    data.id = fallbackArticleId_(articlePick_(data));
+  }
   var id = String(data.id || "");
-  var row = articleRowValues_(data);
+  var idxMap = headerIndexMap_(sh);
+  var lastCol = sh.getLastColumn();
+  var pick = articlePick_(data);
+  // Build a row in the sheet's actual column order (header-name based, not fixed columns).
+  var row = Array(lastCol).fill("");
+  var managed = [];
+  ARTICLE_HEADERS.forEach(function (name) {
+    var ci = idxMap[name];
+    if (ci == null) return;
+    var v = pick[name];
+    if (Array.isArray(v)) v = v.join(", ");
+    row[ci] = (v == null) ? "" : v;
+    managed[ci] = true;
+  });
   var rowIndex = findArticleRow_(sh, id);
-  if (rowIndex > 0) {
-    sh.getRange(rowIndex, 1, 1, ARTICLE_HEADERS.length).setValues([row]);
-  } else {
+  if (rowIndex <= 0) {
     sh.appendRow(row);
+    return;
+  }
+
+  // Write only known columns so manual notes, formulas and old colors survive an edit.
+  for (var start = 0; start < lastCol;) {
+    if (!managed[start]) { start++; continue; }
+    var end = start + 1;
+    while (managed[end]) end++;
+    sh.getRange(rowIndex, start + 1, 1, end - start).setValues([row.slice(start, end)]);
+    start = end;
   }
 }
 
@@ -537,17 +634,31 @@ function setArticlePublished_(id, published) {
   var sh = ss.getSheetByName(SHEET_ARTICLES);
   var rowIndex = findArticleRow_(sh, String(id));
   if (rowIndex <= 0) return;
-  var col = ARTICLE_HEADERS.indexOf("게시여부") + 1;
-  sh.getRange(rowIndex, col).setValue(published ? "TRUE" : "FALSE");
+  var idxMap = headerIndexMap_(sh);
+  var ci = idxMap["게시여부"];
+  if (ci == null) return;
+  sh.getRange(rowIndex, ci + 1).setValue(published ? "TRUE" : "FALSE");
 }
 
+/* Locate a row by id, finding the id column BY HEADER NAME (not hardcoded column 1),
+   because column order may change. */
 function findArticleRow_(sh, id) {
   if (!id) return -1;
   var lastRow = sh.getLastRow();
   if (lastRow < 2) return -1;
-  var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+  var idxMap = headerIndexMap_(sh);
+  var ci = idxMap["id"];
+  if (ci == null) return -1;
+  var ids = sh.getRange(2, ci + 1, lastRow - 1, 1).getValues();
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0] || "") === id) return i + 2;
+  }
+  if (!/^a[0-9a-f]{24}$/.test(id) || !ids.some(function (row) { return !row[0]; })) return -1;
+  var rows = sh.getRange(2, 1, lastRow - 1, sh.getLastColumn()).getValues();
+  for (var j = 0; j < rows.length; j++) {
+    if (ids[j][0]) continue;
+    var article = articleObjFromRow_(rows[j], idxMap);
+    if (article["제목"] && fallbackArticleId_(article) === id) return j + 2;
   }
   return -1;
 }
@@ -555,6 +666,137 @@ function findArticleRow_(sh, id) {
 function fingerprintArticle_(data) {
   var row = articleRowValues_(data);
   return hmac_(JSON.stringify(row), "fp");
+}
+
+/* =========================================================
+ * Photo upload / management (Google Drive)
+ * Mirrors api.js normalizePhotoUrl so a stored embed/share URL round-trips to a file id.
+ * ========================================================= */
+
+/* Extract a Drive file id from an embed/share URL or a bare id. Returns "" when none. */
+function driveIdFromUrl_(url) {
+  var v = String(url || "").trim();
+  if (!v) return "";
+  if (/^[a-zA-Z0-9_-]{25,}$/.test(v)) return v; // bare id
+  var m = v.match(/\/d\/([a-zA-Z0-9_-]{10,})(?:\/|$)/); // /d/<id>
+  if (m) return m[1];
+  m = v.match(/[?&]id=([a-zA-Z0-9_-]{10,})/); // uc?id=<id>
+  if (m) return m[1];
+  return "";
+}
+
+/* uploadPhoto: save a base64 image to the Drive folder, share it, append
+   "embedUrl | caption" to the target article's 사진 cell, republish snapshots.
+   Idempotent by requestId so retries never create a second Drive file. */
+function handleUploadPhoto_(body) {
+  if (!verifyToken_(body.token)) return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
+  var requestId = String(body.requestId || "");
+  if (!requestId) return respond_({ status: "BAD_REQUEST", message: "requestId missing" });
+
+  var data = body.data || {};
+  var filename = String(data.filename || "photo");
+  var mimeType = String(data.mimeType || "").toLowerCase();
+  var base64 = String(data.base64 || "");
+  var articleId = String(data.articleId || "");
+  var caption = String(data.caption || "").replace(/\r?\n/g, " ").trim();
+  if (!base64 || !articleId || !/^image\/(jpeg|png|gif|webp|avif|bmp|tiff|heic|heif)$/.test(mimeType)) {
+    return respond_({ status: "BAD_REQUEST", message: "valid image and article required" });
+  }
+  var maxBytes = 5 * 1024 * 1024;
+  if (base64.length > Math.ceil(maxBytes / 3) * 4) return respond_({ status: "BAD_REQUEST", message: "photo too large" });
+  var bytes;
+  try { bytes = Utilities.base64Decode(base64); }
+  catch (err) { return respond_({ status: "BAD_REQUEST", message: "base64 decode failed" }); }
+  if (!bytes.length || bytes.length > maxBytes) return respond_({ status: "BAD_REQUEST", message: "invalid photo size" });
+  var digest = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes));
+  var fingerprint = hmac_(JSON.stringify([articleId, filename, mimeType, caption, digest]), "fp");
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(8000)) return respond_({ status: "BUSY", message: "another save in progress" });
+
+  try {
+    var properties = props_();
+    var reqKey = PROCESSED_KEY_PREFIX + requestId;
+    var previous = properties.getProperty(reqKey);
+    var marker = previous && /^upload:(pending|committed):([\w-]+)\|([0-9a-f]+)$/.exec(previous);
+    if (previous && (!marker || marker[3] !== fingerprint)) {
+      return respond_({ status: "CONFLICT", message: "same requestId, different data" });
+    }
+    if (marker && marker[1] === "committed") return photoResult_("ALREADY_SAVED", requestId, marker[2]);
+
+    var cell = articlePhotoCell_(articleId);
+    if (!cell) return respond_({ status: "BAD_REQUEST", message: "article not found" });
+    var file;
+    if (marker) {
+      file = DriveApp.getFileById(marker[2]);
+    } else {
+      var folder = DriveApp.getFolderById(photoFolderId_());
+      file = folder.createFile(Utilities.newBlob(bytes, mimeType, filename));
+      properties.setProperty(reqKey, "upload:pending:" + file.getId() + "|" + fingerprint);
+    }
+
+    var fileId = file.getId();
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    var url = photoEmbedUrl_(fileId);
+    var existing = String(cell.getValue() || "").trimEnd();
+    var alreadyListed = existing.split(/\r?\n/).some(function (line) {
+      return line.split("|")[0].trim() === url;
+    });
+    if (!alreadyListed) cell.setValue((existing ? existing + "\n" : "") + url + (caption ? " | " + caption : ""));
+    SpreadsheetApp.flush();
+
+    var published = publishSnapshots_();
+    if (!published.committed) return respond_({ status: "SERVER", message: published.reason });
+    properties.setProperty(reqKey, "upload:committed:" + fileId + "|" + fingerprint);
+    return photoResult_("SUCCESS", requestId, fileId);
+  } catch (err) {
+    return respond_({ status: "SERVER", message: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function photoFolderId_() { return prop_("DRIVE_FOLDER_ID", "14nskbYPZmbBUER0mI0N1ys02MjRoP5DX"); }
+function photoEmbedUrl_(id) { return "https://lh3.googleusercontent.com/d/" + id; }
+function photoResult_(status, requestId, id) {
+  return respond_({ status: status, requestId: requestId, fileId: id, embedUrl: photoEmbedUrl_(id) });
+}
+
+function articlePhotoCell_(articleId) {
+  var sh = ensureSheets_().getSheetByName(SHEET_ARTICLES);
+  var row = findArticleRow_(sh, articleId);
+  var col = headerIndexMap_(sh)["사진"];
+  return row > 0 && col != null ? sh.getRange(row, col + 1) : null;
+}
+
+/* markPhotoUnused: prepend "[미반영] " to a detached photo's Drive file title (idempotent).
+   Changes only the Drive file name, not sheet data, so no republish is needed. */
+function handleMarkPhotoUnused_(body) {
+  if (!verifyToken_(body.token)) {
+    return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
+  }
+  var data = body.data || {};
+  var id = driveIdFromUrl_(data.url != null ? data.url : data.id);
+  if (!id) return respond_({ status: "SUCCESS", skipped: true });
+
+  var PREFIX = "[미반영] ";
+  try {
+    var file = DriveApp.getFileById(id);
+    var folderId = photoFolderId_();
+    var parents = file.getParents();
+    var inPhotoFolder = false;
+    while (parents.hasNext()) {
+      if (parents.next().getId() === folderId) { inPhotoFolder = true; break; }
+    }
+    if (!inPhotoFolder) return respond_({ status: "SUCCESS", skipped: true });
+    var name = file.getName();
+    if (name.indexOf(PREFIX) !== 0) {
+      file.setName(PREFIX + name);
+    }
+    return respond_({ status: "SUCCESS", id: id });
+  } catch (err) {
+    return respond_({ status: "SERVER", message: String(err) });
+  }
 }
 
 /* =========================================================
