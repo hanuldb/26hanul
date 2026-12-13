@@ -34,7 +34,7 @@ var SHEET_ARTICLES = "Articles";
 var SHEET_SETTINGS = "Settings";
 // Headers: "사진" holds one-or-more photo lines ("URL | caption"); "색상" is per-article color.
 // "이미지URL" is kept for backward compatibility (single legacy image).
-var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "색상", "게시여부", "사진"];
+var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "색상", "게시여부", "사진", "섹션"];
 var PROCESSED_KEY_PREFIX = "req_"; // idempotency key storage (script properties)
 
 /* =========================================================
@@ -104,6 +104,26 @@ function isArticlePublished_(value) {
   return !/^(false|0|no|n|off|x)$/i.test(String(value).trim());
 }
 
+/* Admin-only read: every non-empty row INCLUDING hidden ones.
+   Mirrors readArticles_ but does NOT filter on the publish flag.
+   Reached only through a token-verified doPost action, never the public snapshot. */
+function readAllArticles_() {
+  var ss = ensureSheets_();
+  var sh = ss.getSheetByName(SHEET_ARTICLES);
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return [];
+  var values = sh.getRange(2, 1, lastRow - 1, ARTICLE_HEADERS.length).getValues();
+  var list = [];
+  for (var i = 0; i < values.length; i++) {
+    var row = values[i];
+    if (!row[0] && !row[1]) continue; // skip empty rows
+    var obj = {};
+    for (var c = 0; c < ARTICLE_HEADERS.length; c++) obj[ARTICLE_HEADERS[c]] = row[c];
+    list.push(obj);
+  }
+  return list;
+}
+
 function readSettings_() {
   var ss = ensureSheets_();
   var sh = ss.getSheetByName(SHEET_SETTINGS);
@@ -163,11 +183,17 @@ function doPost(e) {
     return respond_({ status: "BAD_REQUEST", message: "JSON parse failed" });
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return respond_({ status: "BAD_REQUEST", message: "body must be an object" });
+  }
   var action = String(body.action || "");
 
   try {
     if (action === "login") return handleLogin_(body);
     if (action === "saveSettings") return handleSaveSettings_(body);
+    if (action === "listAllArticles") return handleListAllArticles_(body);
+    if (action === "saveArticle") return handleSaveArticle_(body);
+    if (action === "deleteArticle") return handleDeleteArticle_(body);
     return respond_({ status: "BAD_REQUEST", message: "unknown action: " + action });
   } catch (err) {
     return respond_({ status: "SERVER", message: String(err) });
@@ -323,6 +349,212 @@ function writeArticleColors_(ss, colors) {
     }
   }
   if (changed) sh.getRange(2, colorColIndex, lastRow - 1, 1).setValues(current);
+}
+
+/* =========================================================
+ * Article CRUD (admin console) - token + lock + idempotency + GitHub commit
+ * Reads here are admin-only POST actions, so the public static-read path is untouched.
+ * ========================================================= */
+
+/* listAllArticles: return every row including hidden (admin-only read). */
+function handleListAllArticles_(body) {
+  if (!verifyToken_(body.token)) {
+    return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
+  }
+  return respond_({ status: "SUCCESS", articles: readAllArticles_() });
+}
+
+/* saveArticle: upsert one article row by id (new id generated when absent). */
+function handleSaveArticle_(body) {
+  if (!verifyToken_(body.token)) {
+    return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
+  }
+  var requestId = String(body.requestId || "");
+  if (!requestId) return respond_({ status: "BAD_REQUEST", message: "requestId missing" });
+  var data = body.data || {};
+  var validation = validateArticle_(data);
+  if (!validation.ok) return respond_({ status: "BAD_REQUEST", message: validation.message });
+
+  var lock = LockService.getScriptLock();
+  var got = lock.tryLock(8000);
+  if (!got) return respond_({ status: "BUSY", message: "another save in progress" });
+
+  try {
+    var properties = props_();
+    var reqKey = PROCESSED_KEY_PREFIX + requestId;
+    var previous = properties.getProperty(reqKey);
+
+    // id is assigned before fingerprinting so retries match the committed value.
+    var id = String(data.id || "");
+    if (!id && previous && previous.indexOf("committed:") === 0) {
+      // retry after a prior commit that generated an id: recover it from the marker
+      var recovered = previous.split("committed:")[1].split("|")[0];
+      if (recovered) id = recovered;
+    }
+    if (!id) id = "a" + hmac_(requestId, "article-id").slice(0, 24);
+    data.id = id;
+
+    var fingerprint = fingerprintArticle_(data);
+    var pending = "pending:" + fingerprint;
+    var committed = "committed:" + id + "|" + fingerprint;
+
+    if (previous === committed) {
+      return respond_({ status: "ALREADY_SAVED", requestId: requestId, id: id });
+    }
+    if (previous && previous !== pending) {
+      return respond_({ status: "CONFLICT", message: "same requestId, different data" });
+    }
+
+    if (!previous) {
+      writeArticleRow_(data);
+      SpreadsheetApp.flush();
+      properties.setProperty(reqKey, pending);
+    }
+
+    var publishResult = publishSnapshots_();
+    if (!publishResult.committed) {
+      return respond_({ status: "SERVER", message: publishResult.reason });
+    }
+
+    properties.setProperty(reqKey, committed);
+    return respond_({ status: "SUCCESS", requestId: requestId, id: id, published: publishResult });
+  } catch (err) {
+    return respond_({ status: "SERVER", message: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* deleteArticle: hide a row by setting the publish flag to FALSE (row kept). */
+function handleDeleteArticle_(body) {
+  if (!verifyToken_(body.token)) {
+    return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
+  }
+  var requestId = String(body.requestId || "");
+  if (!requestId) return respond_({ status: "BAD_REQUEST", message: "requestId missing" });
+  var data = body.data || {};
+  var id = String(data.id || "");
+  if (!id) return respond_({ status: "BAD_REQUEST", message: "id missing" });
+
+  var lock = LockService.getScriptLock();
+  var got = lock.tryLock(8000);
+  if (!got) return respond_({ status: "BUSY", message: "another save in progress" });
+
+  try {
+    var properties = props_();
+    var reqKey = PROCESSED_KEY_PREFIX + requestId;
+    var previous = properties.getProperty(reqKey);
+    var fingerprint = hmac_("delete:" + id, "fp");
+    var pending = "pending:" + fingerprint;
+    var committed = "committed:" + fingerprint;
+
+    if (previous === committed) {
+      return respond_({ status: "ALREADY_SAVED", requestId: requestId, id: id });
+    }
+    if (previous && previous !== pending && previous !== committed) {
+      return respond_({ status: "CONFLICT", message: "same requestId, different data" });
+    }
+
+    if (!previous) {
+      setArticlePublished_(id, false);
+      SpreadsheetApp.flush();
+      properties.setProperty(reqKey, pending);
+    }
+
+    var publishResult = publishSnapshots_();
+    if (!publishResult.committed) {
+      return respond_({ status: "SERVER", message: publishResult.reason });
+    }
+
+    properties.setProperty(reqKey, committed);
+    return respond_({ status: "SUCCESS", requestId: requestId, id: id, published: publishResult });
+  } catch (err) {
+    return respond_({ status: "SERVER", message: String(err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function validateArticle_(data) {
+  if (typeof data !== "object" || data === null) return { ok: false, message: "data format error" };
+  var color = String(data["색상"] != null ? data["색상"] : (data.color || ""));
+  if (color && !/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(color)) {
+    return { ok: false, message: "color invalid" };
+  }
+  if (String(data["제목"] != null ? data["제목"] : (data.title || "")).length > 300) {
+    return { ok: false, message: "title too long" };
+  }
+  if (String(data["섹션"] != null ? data["섹션"] : (data.section || "")).length > 80) {
+    return { ok: false, message: "section too long" };
+  }
+  if (String(data["본문"] != null ? data["본문"] : (data.body || "")).length > 50000) {
+    return { ok: false, message: "body too long" };
+  }
+  return { ok: true };
+}
+
+/* Map an incoming article object (Korean or JS keys) to a full header-width row. */
+function articleRowValues_(data) {
+  var pick = {
+    "id": data.id,
+    "제목": data["제목"] != null ? data["제목"] : data.title,
+    "부제": data["부제"] != null ? data["부제"] : data.subtitle,
+    "전문": data["전문"] != null ? data["전문"] : data.lede,
+    "본문": data["본문"] != null ? data["본문"] : data.body,
+    "출처": data["출처"] != null ? data["출처"] : data.source,
+    "핵심어": data["핵심어"] != null ? data["핵심어"] : data.keywords,
+    "이미지URL": data["이미지URL"] != null ? data["이미지URL"] : data.image,
+    "색상": data["색상"] != null ? data["색상"] : data.color,
+    "게시여부": data["게시여부"] != null ? data["게시여부"] : data.published,
+    "사진": data["사진"] != null ? data["사진"] : data.photos,
+    "섹션": data["섹션"] != null ? data["섹션"] : data.section
+  };
+  var row = [];
+  for (var c = 0; c < ARTICLE_HEADERS.length; c++) {
+    var key = ARTICLE_HEADERS[c];
+    var v = pick[key];
+    if (Array.isArray(v)) v = v.join(", ");
+    row.push(v == null ? "" : v);
+  }
+  return row;
+}
+
+function writeArticleRow_(data) {
+  var ss = ensureSheets_();
+  var sh = ss.getSheetByName(SHEET_ARTICLES);
+  var id = String(data.id || "");
+  var row = articleRowValues_(data);
+  var rowIndex = findArticleRow_(sh, id);
+  if (rowIndex > 0) {
+    sh.getRange(rowIndex, 1, 1, ARTICLE_HEADERS.length).setValues([row]);
+  } else {
+    sh.appendRow(row);
+  }
+}
+
+function setArticlePublished_(id, published) {
+  var ss = ensureSheets_();
+  var sh = ss.getSheetByName(SHEET_ARTICLES);
+  var rowIndex = findArticleRow_(sh, String(id));
+  if (rowIndex <= 0) return;
+  var col = ARTICLE_HEADERS.indexOf("게시여부") + 1;
+  sh.getRange(rowIndex, col).setValue(published ? "TRUE" : "FALSE");
+}
+
+function findArticleRow_(sh, id) {
+  if (!id) return -1;
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return -1;
+  var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues();
+  for (var i = 0; i < ids.length; i++) {
+    if (String(ids[i][0] || "") === id) return i + 2;
+  }
+  return -1;
+}
+
+function fingerprintArticle_(data) {
+  var row = articleRowValues_(data);
+  return hmac_(JSON.stringify(row), "fp");
 }
 
 /* =========================================================
