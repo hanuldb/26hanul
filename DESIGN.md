@@ -65,7 +65,7 @@ UI를 고치는 사람과 에이전트는 작업 전에 이 문서를 읽고, �
 | `js/reader.js` | `paintBlock`/`toneIndexOf`(색 결정), `layoutArticles` → `renderFlat`·`renderSections` → `placeCards`(단 나누기), `renderCard`, `renderByline`, `renderFigure`/`appendBodyLine`/`bodyPhotoRefs`(사진 배치) |
 | `js/admin.js` | 기사 편집(`buildEditorSection`), 배치와 색상(`buildOrderSection`), 기본 색상 피커. 기사 색은 `setArticleColor` 한 곳에서만 바꿉니다 |
 | `assets/persimmon-branch.svg` | 같은 구도로 다시 그린 감나무 가지 |
-| `assets/favicon.svg` | 감 아이콘 |
+| `assets/favicon.png` | 브라우저 탭과 Apple 홈 화면의 감 그림 아이콘 |
 
 - **테이프 테두리:** `::before`에 테두리 배경을 깔고 `clip-path`로 바깥 모서리를 자릅니다. 로그인 창, 로딩 자리표시, 빈 상태 안내도 같은 규칙을 씁니다.
 - **2단 편집** — `ResizeObserver`로 기사 영역의 너비를 확인합니다. 최소 단 너비 370px 두 개와 단 사이 간격이 들어가면 좌·우 단에 카드를 번갈아 쌓고, 공간이 좁으면 1단으로 읽습니다. 기사가 하나뿐인 섹션도 넓은 화면에서는 단 너비를 맞춥니다.
@@ -94,6 +94,10 @@ UI를 고치는 사람과 에이전트는 작업 전에 이 문서를 읽고, �
 - [ ] Safari, Firefox와 실제 휴대전화에서 확인(아래 검증은 Chromium 계열 한 종류)
 
 ## 6. 변경 기록
+
+### 2026-12-13 · 페이지 제목과 아이콘
+
+- 브라우저 제목을 `성남고등학교 교지편집동아리 한울 : 진로 기사`로 지정하고, 제공된 감 그림 PNG를 페이지 아이콘으로 사용합니다.
 
 ### 2026-12-13 · 반응형 열람 화면과 본문 전환
 
