@@ -771,10 +771,11 @@ input[type="file"]::file-selector-button { min-height: 36px; padding: 6px 12px; 
   bottom: 18px;
   max-width: 320px;
   z-index: 200;
-  display: flex;
+  display: none;
   flex-direction: column;
   gap: 8px;
 }
+body:has(#admin-view:not([hidden]) #admin-console:not([hidden])) .queue-toast { display: flex; }
 .queue-toast__pending { display: grid; gap: 8px; }
 .queue-toast__pending:empty { display: none; }
 .queue-toast__item {
