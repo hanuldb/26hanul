@@ -5,31 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>성남고 교지 · 미게재 전문 아카이브</title>
   <meta name="description" content="지면에 싣지 못한 교지 기사의 전문을 공개합니다." />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-admin" />
+  <meta name="theme-color" content="#a65d3a" />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <!-- 지면 글꼴: 제목=나눔손글씨 펜, 본문=고운바탕, 바이라인·UI=나눔고딕, 제호 띠=Barlow Condensed -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Gowun+Batang:wght@400;700&family=Nanum+Gothic:wght@400;700&family=Nanum+Pen+Script&display=swap" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-photo-release" />
 </head>
 <body>
-  <!-- ===== 상단 신문형 헤더 ===== -->
+  <!-- ===== 제호 위 띠 (스크롤해도 고정) ===== -->
   <header class="masthead" id="masthead">
     <div class="masthead__inner">
       <button class="masthead__home" id="home-btn" type="button" aria-label="홈으로">
-        <span class="masthead__home-icon" aria-hidden="true">⌂</span>
+        <span class="masthead__home-icon" aria-hidden="true">감</span>
         <span class="masthead__home-text">홈</span>
       </button>
 
-      <div class="masthead__center">
-        <h1 class="masthead__title" id="header-title">SUNGNAM HIGH SCHOOL</h1>
-        <p class="masthead__subtitle">미처 싣지 못한 교지의 전문</p>
-      </div>
+      <h1 class="masthead__title" id="header-title">SUNGNAM HIGH SCHOOL</h1>
 
       <div class="masthead__right">
         <span class="masthead__date" id="issue-date">February 2024</span>
         <button class="masthead__gear" id="gear-btn" type="button" aria-label="관리자 설정">
-          <span aria-hidden="true">⚙</span>
+          <span aria-hidden="true">⚙&#xFE0E;</span>
         </button>
       </div>
     </div>
-    <div class="masthead__rule" aria-hidden="true"></div>
   </header>
+
+  <!-- ===== 제호 「감」 ===== -->
+  <div class="nameplate">
+    <div class="nameplate__sky">
+      <img class="nameplate__branch" src="assets/persimmon-branch.svg" alt="" width="1116" height="880" />
+      <p class="nameplate__slogan">
+        <span><b>감</b>이 열리는 학교</span>
+        <span><b>감</b>이 통하는 우리</span>
+        <span><b>Feel</b>이 오는 신문</span>
+      </p>
+      <svg class="nameplate__gam" viewBox="50 30 880 822" role="img" aria-label="감">
+        <path d="M60 208C110 165 200 118 290 108 360 102 430 110 470 128 500 145 500 175 490 200 470 245 430 285 395 312 375 335 365 350 345 355 330 380 310 410 290 432 270 440 255 455 250 470 225 480 205 540 185 592L184 614 168 612C160 560 175 500 195 440 220 370 265 290 282 204 220 205 150 225 95 236Z"/>
+        <path d="M640 100C635 85 645 68 655 60 685 40 720 38 745 42 770 48 785 62 800 64 825 68 835 80 835 100 840 170 832 220 820 260 812 290 800 315 795 328 830 324 880 322 905 328 920 332 918 345 905 350 865 360 800 366 765 374 745 400 715 440 690 454 675 455 660 475 645 490 635 508 620 508 605 500 580 485 574 455 576 420 585 340 612 230 625 180 630 150 640 125 640 100Z"/>
+        <path d="M388 526C420 518 450 520 480 535 505 545 515 555 516 570L516 596C560 565 640 540 735 530 770 526 800 532 825 530 845 535 858 545 854 560 848 580 830 600 815 625 790 670 750 720 714 770 745 765 775 752 800 748 818 746 826 756 818 764 790 780 740 790 700 806 660 822 620 840 585 842 560 844 550 832 556 820 570 806 595 805 608 790 640 740 680 650 712 568 650 568 580 590 518 618 524 650 530 690 528 715 522 750 515 790 510 806 500 804 495 812 490 820 475 815 470 825 455 824 430 830 400 838 370 836 350 832 342 815 342 790 340 720 350 680 360 640 370 600 380 560 388 526Z"/>
+      </svg>
+      <p class="nameplate__about">
+        성남고 신문반 한울은<br />신문을 통해 학교 사랑을 배우고<br />세상을 바로 보는 눈을 기르는<br />동아리입니다.
+      </p>
+    </div>
+    <div class="nameplate__imprint">
+      <p class="masthead__subtitle">미처 싣지 못한 교지의 전문</p>
+      <p><b>만든 곳</b><span>성남고 신문반 한울</span></p>
+      <p><b>홈페이지</b><a href="http://www.sungnam.hs.kr">www.sungnam.hs.kr</a></p>
+    </div>
+  </div>
 
   <main class="layout">
     <!-- ===== 열람 탭 ===== -->
@@ -74,10 +101,10 @@
   </footer>
 
   <!-- 모듈 스크립트: 로드 순서 유지 -->
-  <script src="js/api.js"></script>
+  <script src="js/api.js?v=20261213-photo-release"></script>
   <script src="js/queue.js"></script>
-  <script src="js/reader.js"></script>
-  <script src="js/admin.js?v=20261213-admin"></script>
+  <script src="js/reader.js?v=20261213-photo-release"></script>
+  <script src="js/admin.js?v=20261213-photo-release"></script>
   <script src="js/app.js?v=20261213-admin"></script>
 </body>
 </html>
