@@ -33,7 +33,7 @@
 ```
 방문자(300명) ── 정적 GET ─▶ data/*.json (GitHub Pages/CDN)   ← Apps Script 우회
                               │ 실패 시
-                              └─▶ localStorage 마지막 성공 캐시
+                              └─▶ GitHub 원본의 공개 스냅샷 ── 실패 시 ─▶ localStorage 마지막 성공 캐시
 
 관리자 ── 저장 ─▶ IndexedDB 큐(멱등 ID) ─▶ Apps Script doPost
                                              검증→tryLock→중복확인→flush
@@ -41,7 +41,7 @@
                                              └─▶ GitHub API 커밋 → data/*.json
 
 관리자 ── 전체 목록 읽기 ─▶ Apps Script doPost(listAllArticles, 토큰 검증)  ← 관리자 전용
-   (숨김 기사 편집용. 방문자 읽기 경로는 그대로 정적 JSON만 사용)
+   (숨김 기사 편집용. 인증된 목록을 불러오지 못하면 공개 스냅샷을 사용)
 ```
 
 ---
@@ -245,6 +245,7 @@ $url = "https://<사용자명>.github.io/26hanul/data/articles.json"
 
 ## 8. 자주 묻는 문제
 
+- **로컬에서 열었을 때 기사 확인** — `index.html`을 직접 열면 같은 폴더의 JSON에 대한 브라우저 제한 때문에 GitHub에 게시된 공개 스냅샷을 읽습니다. 로컬 `data/`의 데이터를 검토할 때는 작업 폴더를 HTTP 서버로 열어 주세요. 저장소를 옮긴 경우 `js/api.js`의 `DATA_MIRROR_BASE`를 새 GitHub 원본 경로로 바꿉니다.
 - **열람 탭이 비어 있음:** `data/articles.json` 이 배포됐는지, `게시여부`가 `TRUE`이거나 비어 있는 기사가 있는지 확인.
 - **로그인 실패("CONFIG"):** `js/api.js` 의 `APPS_SCRIPT_URL` 을 실제 `/exec` 로 교체했는지 확인.
 - **저장이 "다시 전송" 상태로 멈춤:** Apps Script 배포 버전이 최신인지, 스크립트 속성이 모두 설정됐는지 확인 후 "다시 전송".
