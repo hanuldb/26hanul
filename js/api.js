@@ -205,6 +205,22 @@ window.API = (function () {
     return parsed.href;
   }
 
+  var PAGE_COPY_FIELDS = [
+    { key: "imprintSubtitle", label: "제호 아래 안내 문구", initial: "미처 싣지 못한 교지의 전문", limit: 160 },
+    { key: "imprintCreditLabel", label: "만든 곳 앞에 붙는 말", initial: "만든 곳", limit: 60 },
+    { key: "imprintCreditText", label: "만든 곳 이름", initial: "성남고 신문반 한울", limit: 160 },
+    { key: "imprintWebsiteLabel", label: "홈페이지 앞에 붙는 말", initial: "홈페이지", limit: 60 },
+    { key: "imprintWebsiteText", label: "홈페이지 표시 문구", initial: "www.sungnam.hs.kr", limit: 160 },
+    { key: "imprintWebsiteUrl", label: "홈페이지 주소", initial: "http://www.sungnam.hs.kr", limit: 2048 },
+    { key: "footerText", label: "페이지 맨 아래 문구", initial: "성남고등학교 교지 · 미게재 전문 아카이브", limit: 160 }
+  ];
+
+  function normalizeWebsiteUrl(value) {
+    var url = String(value || "").trim();
+    if (!/^https?:\/\/[^\s\\/@?#<>"']+(?:[/?#][^\s\\<>"']*)?$/i.test(url)) return "";
+    try { return new URL(url).href; } catch (err) { return ""; }
+  }
+
   function normalizeSettings(raw) {
     // Settings 는 {key:value} 객체이거나 [{key,value}] 배열일 수 있음
     var obj = {};
@@ -215,13 +231,18 @@ window.API = (function () {
     } else if (raw && typeof raw === "object") {
       obj = raw;
     }
-    return {
+    var settings = {
       headerTitle: obj.headerTitle || "SUNGNAM HIGH SCHOOL",
       issueDate: obj.issueDate || "",
       blockColor: normalizeColor(obj.blockColor) || "#2e7d32",
       order: parseOrder(obj.order),
       colors: parseColors(obj.colors)
     };
+    PAGE_COPY_FIELDS.forEach(function (field) {
+      settings[field.key] = typeof obj[field.key] === "string" ? obj[field.key].trim() : field.initial;
+    });
+    settings.imprintWebsiteUrl = normalizeWebsiteUrl(settings.imprintWebsiteUrl);
+    return settings;
   }
 
   // 기사별 색상 맵 { id: "#hex" }. 설정 시트에서 JSON 문자열로 오거나, 이전 스냅샷에서 객체로 올 수 있음
@@ -379,6 +400,8 @@ window.API = (function () {
     _readCache: readCache,
     _normalizeArticle: normalizeArticle,
     _normalizeSettings: normalizeSettings,
+    PAGE_COPY_FIELDS: PAGE_COPY_FIELDS,
+    normalizeWebsiteUrl: normalizeWebsiteUrl,
     _parsePhotos: parsePhotos,
     _normalizePhotoUrl: normalizePhotoUrl
   };

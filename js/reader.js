@@ -189,6 +189,32 @@ window.Reader = (function () {
     var dateEl = document.getElementById("issue-date");
     if (titleEl && s.headerTitle) titleEl.textContent = s.headerTitle;
     if (dateEl) dateEl.textContent = s.issueDate || "";
+    if (typeof s.imprintSubtitle !== "string") return;
+    var imprint = document.getElementById("nameplate-imprint");
+    if (imprint) {
+      setPageText("imprint-subtitle", s.imprintSubtitle);
+      setPageText("imprint-credit-label", s.imprintCreditLabel);
+      setPageText("imprint-credit-text", s.imprintCreditText);
+      setPageText("imprint-website-label", s.imprintWebsiteLabel);
+      var link = setPageText("imprint-website-text", s.imprintWebsiteText);
+      if (s.imprintWebsiteUrl) link.href = s.imprintWebsiteUrl;
+      else link.removeAttribute("href");
+      document.getElementById("imprint-credit").hidden = !s.imprintCreditText;
+      document.getElementById("imprint-website").hidden = !s.imprintWebsiteText;
+      imprint.hidden = !s.imprintSubtitle && !s.imprintCreditText && !s.imprintWebsiteText;
+    }
+    var footer = document.getElementById("footer-text");
+    if (footer) {
+      footer.textContent = s.footerText;
+      footer.parentElement.hidden = !s.footerText;
+    }
+  }
+
+  function setPageText(id, text) {
+    var element = document.getElementById(id);
+    element.textContent = text;
+    element.hidden = !text;
+    return element;
   }
 
   /* ---------- 블록 색상 ---------- */
