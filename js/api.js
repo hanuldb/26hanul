@@ -138,6 +138,7 @@ window.API = (function () {
       photos: photos,                            // [{ src, caption }]
       image: photos.length ? photos[0].src : "", // 하위호환(첫 장)
       color: normalizeColor(a["색상"] || a.color || ""), // 기사별 개별 색상(없으면 전역색 사용)
+      section: String(a["섹션"] || a.section || "").trim(), // 기사 범주(비면 기타). 섹션별 보기에 사용
       published: toBool(a["게시여부"] != null ? a["게시여부"] : (a.published != null ? a.published : true))
     };
   }
