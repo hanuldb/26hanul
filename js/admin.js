@@ -192,25 +192,21 @@ window.Admin = (function () {
     var uploadsSeen = uploadsDone;
     saveAfterUpload = {};
     var listReq = API.postToScript({ action: "listAllArticles", token: token })
-      .then(function (json) { return (json && json.articles) || []; })
-      .catch(function () { return null; }); // 실패 시 공개 스냅샷으로 폴백
+      .then(function (json) {
+        if (!json || !Array.isArray(json.articles)) throw new API.ApiError("PARSE", "전체 기사 목록을 읽을 수 없습니다.");
+        return json.articles.map(API._normalizeArticle);
+      })
+      .catch(function () {
+        return API.getArticles().then(function (result) { return result.data; });
+      });
 
-    Promise.all([listReq, API.getSettings(), API.getArticles()])
+    Promise.all([listReq, API.getSettings()])
       .then(function (r) {
         if (!token || AdminSession.getToken() !== token || !inAdmin()) return;
         // 불러오는 사이 업로드가 끝났으면 방금 읽은 목록에 그 사진이 없을 수 있어 다시 읽는다
         if (uploadsDone !== uploadsSeen) return renderConsole();
-        var rawAll = r[0];
+        var articles = r[0];
         var settings = r[1].data;
-        var publicArticles = r[2].data || [];
-
-        // rawAll(한글 키, 숨김 포함)을 편집용 정규화. 실패하면 공개분으로 폴백.
-        var articles;
-        if (rawAll) {
-          articles = rawAll.map(function (row) { return API._normalizeArticle(row); });
-        } else {
-          articles = publicArticles;
-        }
 
         articlesById = {};
         articles.forEach(function (a) { articlesById[a.id] = a; });
@@ -238,8 +234,14 @@ window.Admin = (function () {
       })
       .catch(function (err) {
         if (!token || AdminSession.getToken() !== token || !inAdmin()) return;
-        consoleEl.innerHTML = '<p class="reader__status is-error">데이터를 불러오지 못했습니다: ' +
-          escapeHtml(err.message || "오류") + "</p>";
+        var status = document.createElement("p");
+        status.className = "reader__status is-error";
+        status.textContent = "데이터를 불러오지 못했습니다. " + (err.message || "잠시 후 다시 시도해 주세요.");
+        consoleEl.textContent = "";
+        consoleEl.appendChild(status);
+        consoleEl.appendChild(button("다시 불러오기", "btn btn--primary", function () {
+          if (requireSession()) renderConsole();
+        }));
       });
   }
 
@@ -1144,12 +1146,6 @@ window.Admin = (function () {
     }
     return "#2e7d32";
   }
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
-
   return {
     init: init,
     enter: enter,

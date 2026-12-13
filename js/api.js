@@ -2,7 +2,7 @@
    api.js — 데이터 접근 계층
    - 읽기(READ): 정적 JSON(data/*.json)에서 직접 fetch.
      300명 동시 접속도 CDN이 처리하므로 Apps Script를 거치지 않음.
-     실패 시 localStorage의 "마지막 성공분"으로 폴백.
+     실패 시 GitHub 원본의 공개 스냅샷, 그 다음 마지막 성공분을 사용한다.
    - 쓰기(WRITE): Apps Script 웹앱 doPost 호출.
      실제 CORS 응답(JSON)을 확인한다. no-cors 불투명 응답은 쓰지 않는다.
    ========================================================= */
@@ -13,12 +13,13 @@ window.API = (function () {
   /* -----------------------------------------------------------
    * 설정값
    *   APPS_SCRIPT_URL: Apps Script 웹앱의 /exec 배포 URL.
-   *   DATA_BASE: 정적 스냅샷 경로(저장소 루트 기준 상대경로).
+   *   DATA_BASE / DATA_MIRROR_BASE: 정적 스냅샷의 기본 경로와 GitHub 원본 경로.
    * --------------------------------------------------------- */
   var CONFIG = {
     // 배포 URL이 바뀌면 갱신하세요 (README 참조).
     APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbyPcq_pzALyka5hZRobYy5weE6YL26iw-6bhqM65GI-Wyun2a6KVJjFMBoy6ZeeeyuZSA/exec",
     DATA_BASE: "data/",
+    DATA_MIRROR_BASE: "https://raw.githubusercontent.com/hanuldb/26hanul/main/data/",
     READ_TIMEOUT_MS: 8000,   // 읽기 타임아웃
     WRITE_TIMEOUT_MS: 15000, // 쓰기 타임아웃 (20초 예산 내)
     CACHE_PREFIX: "hanul_cache_v1_"
@@ -67,32 +68,48 @@ window.API = (function () {
 
   /* ---------- 읽기 (정적 JSON) ---------- */
 
-  // 캐시 무력화를 위해 쿼리에 버전 토큰을 붙인다(배포 반영 후 새 데이터 수신).
-  function staticUrl(file) {
-    return CONFIG.DATA_BASE + file + "?v=" + Date.now();
+  function validSnapshot(data, cacheName) {
+    if (cacheName === "articles") return Array.isArray(data) || !!(data && Array.isArray(data.articles));
+    return !!data && typeof data === "object";
+  }
+
+  function readSnapshot(base, file, cacheName) {
+    var url = base + file + "?v=" + Date.now();
+    var req = fetch(url, { method: "GET", cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new ApiError("HTTP", "데이터를 불러오지 못했습니다 (HTTP " + res.status + ").");
+        return res.json().catch(function () { throw new ApiError("PARSE", "데이터 형식이 올바르지 않습니다."); });
+      })
+      .then(function (data) {
+        if (!validSnapshot(data, cacheName)) throw new ApiError("PARSE", "데이터 형식이 올바르지 않습니다.");
+        return data;
+      })
+      .catch(function (err) {
+        if (err instanceof ApiError) throw err;
+        throw new ApiError("NETWORK", "공개 데이터에 연결하지 못했습니다.", String(err));
+      });
+    return withTimeout(req, CONFIG.READ_TIMEOUT_MS, "데이터 읽기");
   }
 
   function fetchStatic(file, cacheName) {
-    var req = fetch(staticUrl(file), { method: "GET", cache: "no-store" })
-      .then(function (res) {
-        if (!res.ok) throw new ApiError("HTTP", "데이터를 불러오지 못했습니다 (HTTP " + res.status + ").");
-        return res.json().catch(function () {
-          throw new ApiError("PARSE", "데이터 형식이 올바르지 않습니다.");
-        });
+    // HTML을 직접 열면 브라우저가 옆 폴더의 JSON 읽기를 막으므로 공개 원본에서 읽는다.
+    var base = window.location.protocol === "file:" ? CONFIG.DATA_MIRROR_BASE : CONFIG.DATA_BASE;
+    return readSnapshot(base, file, cacheName)
+      .catch(function (err) {
+        if (base === CONFIG.DATA_MIRROR_BASE) throw err;
+        return readSnapshot(CONFIG.DATA_MIRROR_BASE, file, cacheName);
       })
       .then(function (data) {
-        saveCache(cacheName, data); // 마지막 성공분 보관
+        saveCache(cacheName, data);
         return { data: data, fromCache: false };
+      })
+      .catch(function (err) {
+        var cached = readCache(cacheName);
+        if (cached && validSnapshot(cached.data, cacheName)) {
+          return { data: cached.data, fromCache: true, cachedAt: cached.t, error: err };
+        }
+        throw err;
       });
-
-    return withTimeout(req, CONFIG.READ_TIMEOUT_MS, "데이터 읽기").catch(function (err) {
-      // 실패 → 마지막 성공 캐시로 폴백
-      var cached = readCache(cacheName);
-      if (cached) {
-        return { data: cached.data, fromCache: true, cachedAt: cached.t, error: err };
-      }
-      throw err; // 캐시도 없으면 상위에서 에러 처리
-    });
   }
 
   function getArticles() {
