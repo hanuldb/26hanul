@@ -145,6 +145,7 @@ window.Admin = (function () {
     AdminSession.touch();
     startIdleTimer();
     renderConsole();
+    WriteQueue.resume();
   }
 
   /* ---------- 로그인 처리 (서버 검증) ---------- */

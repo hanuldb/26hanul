@@ -26,9 +26,6 @@ window.App = (function () {
 
     // 큐 상태 토스트
     setupToast();
-
-    // 새로고침 후 미전송 큐 복원·재전송
-    WriteQueue.resume();
   }
 
   // 관리자 → 열람 전환. 관리자 영역을 떠날 때 저장 안 한 편집 확인 후 세션 파기.
@@ -116,6 +113,7 @@ window.App = (function () {
 
       // 서버가 알려준 실제 실패 이유(있으면 함께 표시 → 원인 진단용)
       var reason = rec.lastError && rec.lastError.message ? rec.lastError.message : "";
+      var needsLogin = rec.lastError && rec.lastError.code === "UNAUTHORIZED";
 
       switch (rec.state) {
         case "sending":
@@ -125,7 +123,11 @@ window.App = (function () {
         case "queued":
           cls += " is-pending"; msg = "변경사항 보관 완료 · 전송 대기 중"; break;
         case "manual":
-          cls += " is-error"; msg = "자동 전송 한도 도달 · '다시 전송'을 눌러 주세요."; break;
+          cls += " is-error";
+          msg = needsLogin
+            ? "이전 로그인 세션이 만료되었습니다. 보관된 변경사항을 다시 전송할 수 있습니다."
+            : "변경사항을 전송하지 못했습니다. 아래 원인을 확인한 뒤 다시 시도해 주세요.";
+          break;
         case "conflict":
           cls += " is-error"; msg = "데이터 충돌 · 새로고침 후 재시도가 필요합니다."; break;
         default:
@@ -138,7 +140,7 @@ window.App = (function () {
       item.appendChild(p);
 
       // 실패 상태에서는 서버가 준 상세 이유를 작게 덧붙인다(예: GitHub 커밋 실패 HTTP 409)
-      if ((rec.state === "manual" || rec.state === "retry") && reason) {
+      if ((rec.state === "manual" || rec.state === "retry") && reason && !needsLogin) {
         var detail = document.createElement("div");
         detail.className = "queue-toast__reason";
         detail.textContent = "원인: " + reason;

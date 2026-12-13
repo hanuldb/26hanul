@@ -171,9 +171,13 @@ window.WriteQueue = (function () {
     return Math.max(0, Math.round(base + jitter));
   }
 
+  function sessionToken() {
+    return window.AdminSession ? AdminSession.getToken() : "";
+  }
+
   function kick() {
     if (sending) return;           // 이미 루프가 돌고 있으면 무시 → 중복 전송 방지
-    if (!idbAvailable()) return;   // IndexedDB 불가 환경에서는 조용히 패스
+    if (!idbAvailable() || !sessionToken()) return;
     sending = true;
     Promise.resolve()
       .then(loop)
@@ -183,6 +187,9 @@ window.WriteQueue = (function () {
 
   function loop() {
     return getAllRecords().then(function (list) {
+      var token = sessionToken();
+      if (!token) return;
+
       // 전송 가능한(만료된 nextAttemptAt) 레코드만 대상
       var now = Date.now();
       var pending = list.filter(function (r) {
@@ -204,13 +211,13 @@ window.WriteQueue = (function () {
       }
 
       var rec = pending[0];       // 한 번에 하나
-      return sendOne(rec).then(function () {
+      return sendOne(rec, token).then(function () {
         return loop();            // 다음 레코드로 계속
       });
     });
   }
 
-  function sendOne(rec) {
+  function sendOne(rec, token) {
     rec.state = "sending";
     rec.attempts += 1;
     return putRecord(rec).then(function () {
@@ -221,7 +228,7 @@ window.WriteQueue = (function () {
         requestId: rec.id,
         attempt: rec.attempts,
         data: rec.payload,
-        token: (window.AdminSession && AdminSession.getToken()) || ""
+        token: token
       };
       return API.postToScript(body);
     }).then(function (json) {
@@ -333,7 +340,7 @@ window.WriteQueue = (function () {
   // 미전송분이 있으면 종료 전 경고(전송 보장 아님, 안내용)
   window.addEventListener("beforeunload", function (e) {
     // 동기적으로 판단할 수 없으므로, 마지막으로 알려진 pending 수를 사용
-    if (WriteQueue._pendingCount > 0) {
+    if (sessionToken() && WriteQueue._pendingCount > 0) {
       e.preventDefault();
       e.returnValue = "";
     }
