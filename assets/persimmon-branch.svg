@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1116 880" aria-hidden="true">
+  <!-- 교지 「감」 제호의 감나무 가지를 같은 구도로 다시 그린 벡터. 채도·명도는 지면보다 낮춤 -->
+  <defs>
+    <radialGradient id="wash" cx="26%" cy="52%" r="62%">
+      <stop offset="0" stop-color="#d3b27c" stop-opacity=".85"/>
+      <stop offset=".62" stop-color="#d8bd90" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#dccbab" stop-opacity="0"/>
+    </radialGradient>
+    <g id="leaf">
+      <path d="M0 0C26-46 104-58 166-6 118 44 42 46 0 0Z"/>
+      <path d="M14-1C60-10 104-10 146-6M52-8 74-28M84-10 106-27M62-9 82 14M96-9 114 10" fill="none" stroke="#e6e2cf" stroke-opacity=".42" stroke-width="3" stroke-linecap="round"/>
+    </g>
+    <path id="petal" d="M0 0C26-40 92-46 140-4 98 36 36 36 0 0Z"/>
+    <g id="fruit">
+      <ellipse rx="120" ry="92" fill="#b9573f"/>
+      <path d="M34-70C96-66 122-28 112 14 100 52 66 74 34 62 4 46 2-34 34-70Z" fill="#a0442f" opacity=".75"/>
+      <path d="M-104 14C-100 34-92 46-84 54M-106-14-104-2" fill="none" stroke="#f0ddcb" stroke-opacity=".8" stroke-width="9" stroke-linecap="round"/>
+      <path d="M-82-78C-58-98-28-92-6-78 20-96 56-94 78-74 54-58 34-62 18-56 8-38-6-34-16-54-38-56-62-58-82-78Z" fill="#4d6b4f"/>
+    </g>
+  </defs>
+
+  <path d="M0 0H560C700 60 742 250 704 380 690 470 640 510 628 620 600 730 540 800 480 880H0Z" fill="url(#wash)"/>
+
+  <g fill="#e9dcc0" opacity=".8">
+    <use href="#petal" transform="translate(98 530) rotate(-78) scale(1.05)"/>
+    <use href="#petal" transform="translate(344 446) rotate(44)"/>
+    <use href="#petal" transform="translate(222 692) rotate(-44) scale(.75)"/>
+    <use href="#petal" transform="translate(256 776) rotate(12)"/>
+  </g>
+
+  <g fill="#8c9a6c" opacity=".7">
+    <use href="#leaf" transform="translate(246 206) rotate(-38) scale(1.35)"/>
+    <use href="#leaf" transform="translate(270 208) rotate(8) scale(1.12)"/>
+    <use href="#leaf" transform="translate(520 428) rotate(-6) scale(.9)"/>
+    <use href="#leaf" transform="translate(690 366) rotate(206) scale(.9)"/>
+  </g>
+  <use href="#petal" transform="translate(654 148) rotate(-16) scale(1.1)" fill="#93a97a"/>
+  <use href="#petal" transform="translate(800 196) rotate(12) scale(.74)" fill="#cfa468"/>
+
+  <g>
+    <use href="#fruit" transform="translate(246 44) scale(.82 .88)"/>
+    <use href="#fruit" transform="translate(588 24) scale(.86 .9)"/>
+  </g>
+
+  <g fill="none" stroke="#4f3a33" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M-10 110C60 140 180 138 330 162 450 184 560 196 680 232 760 258 820 276 872 296" stroke-width="15"/>
+    <path d="M30 124C110 168 170 250 276 292M150 202C170 270 194 330 224 382" stroke-width="10"/>
+    <path d="M210 140C270 92 360 60 420-10M372 178C410 208 450 226 490 252M745 266C762 296 778 318 802 340" stroke-width="10"/>
+  </g>
+
+  <use href="#fruit" transform="translate(545 336) scale(.84)"/>
+  <use href="#fruit" transform="translate(229 480) scale(.96)"/>
+  <use href="#fruit" transform="translate(880 388)"/>
+
+  <use href="#leaf" transform="translate(158 166) rotate(228) scale(1.05)" fill="#5d7050"/>
+  <use href="#leaf" transform="translate(500 172) rotate(-54) scale(1.05)" fill="#7f9659"/>
+  <use href="#leaf" transform="translate(500 178) rotate(20) scale(1.08)" fill="#4a6f62"/>
+  <use href="#leaf" transform="translate(-14 250) rotate(-2) scale(1.08)" fill="#55785b"/>
+  <use href="#leaf" transform="translate(-60 300) rotate(34) scale(.86)" fill="#36494c"/>
+  <use href="#leaf" transform="translate(230 376) rotate(-40) scale(1.1)" fill="#3a5054"/>
+  <use href="#leaf" transform="translate(240 382) rotate(12) scale(1.02)" fill="#76904f"/>
+  <use href="#leaf" transform="translate(376 310) rotate(30) scale(1.3)" fill="#566646"/>
+  <use href="#leaf" transform="translate(868 300) rotate(-32) scale(1.28)" fill="#735a45"/>
+</svg>
