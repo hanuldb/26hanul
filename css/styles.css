@@ -549,6 +549,7 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
   max-height: 20000px;
 }
 .article-card.is-open .detail__inner { visibility: visible; }
+.article-card.is-open .article-card__lede { display: none; }
 
 .detail__fulltext { padding-top: 14px; }
 
