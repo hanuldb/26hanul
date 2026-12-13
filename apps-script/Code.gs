@@ -32,8 +32,9 @@ function prop_(key, dflt) {
 
 var SHEET_ARTICLES = "Articles";
 var SHEET_SETTINGS = "Settings";
-// Headers include a per-article color column (empty = use global blockColor)
-var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "색상", "게시여부"];
+// Headers: "사진" holds one-or-more photo lines ("URL | caption"); "색상" is per-article color.
+// "이미지URL" is kept for backward compatibility (single legacy image).
+var ARTICLE_HEADERS = ["id", "제목", "부제", "전문", "본문", "출처", "핵심어", "이미지URL", "색상", "게시여부", "사진"];
 var PROCESSED_KEY_PREFIX = "req_"; // idempotency key storage (script properties)
 
 /* =========================================================
