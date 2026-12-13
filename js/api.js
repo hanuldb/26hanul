@@ -119,6 +119,14 @@ window.API = (function () {
     if (typeof kw === "string") {
       kw = kw.split(/[,·]/).map(function (s) { return s.trim(); }).filter(Boolean);
     }
+    // 사진: 새 "사진" 컬럼(여러 줄, 각 줄 "URL | 캡션") 우선,
+    //       없으면 기존 "이미지URL"(단일) 하위호환
+    var photos = parsePhotos(a["사진"] || a.photos || "");
+    if (!photos.length) {
+      var single = a["이미지URL"] || a.image || "";
+      if (single) photos = parsePhotos(single);
+    }
+
     return {
       id: String(a.id != null ? a.id : (a["id"] || "")),
       title: a["제목"] || a.title || "(제목 없음)",
@@ -127,7 +135,8 @@ window.API = (function () {
       body: a["본문"] || a.body || "",
       source: a["출처"] || a.source || "",
       keywords: kw,
-      image: a["이미지URL"] || a.image || "",
+      photos: photos,                            // [{ src, caption }]
+      image: photos.length ? photos[0].src : "", // 하위호환(첫 장)
       color: normalizeColor(a["색상"] || a.color || ""), // 기사별 개별 색상(없으면 전역색 사용)
       published: toBool(a["게시여부"] != null ? a["게시여부"] : (a.published != null ? a.published : true))
     };
@@ -137,6 +146,44 @@ window.API = (function () {
   function normalizeColor(c) {
     c = String(c || "").trim();
     return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(c) ? c : "";
+  }
+
+  /* ---------- 사진 파싱 & Google Drive 링크 정규화 ---------- */
+
+  /*
+   * parsePhotos(raw)
+   *   입력: 한 셀 안의 여러 줄. 각 줄은 "URL" 또는 "URL | 캡션".
+   *   출력: [{ src: 임베드가능URL, caption: "..." }, ...]
+   *   - Google Drive 공유 링크/uc 링크/파일ID 를 임베드용 URL 로 변환.
+   */
+  function parsePhotos(raw) {
+    var lines = Array.isArray(raw) ? raw : String(raw || "").split(/\r?\n/);
+    return lines.map(function (entry) {
+      var fields = typeof entry === "object" && entry
+        ? [entry.src || entry.url, entry.caption]
+        : String(entry || "").split(/\|(.*)/s);
+      var src = normalizePhotoUrl(fields[0]);
+      return src ? { src: src, caption: String(fields[1] || "").trim() } : null;
+    }).filter(Boolean);
+  }
+
+  function normalizePhotoUrl(value) {
+    var url = String(value || "").trim();
+    if (/^[a-zA-Z0-9_-]{25,}$/.test(url)) {
+      return "https://lh3.googleusercontent.com/d/" + url;
+    }
+    if (/^(?:\.\.?\/|\/(?!\/)|assets\/|data\/)/.test(url)) return url;
+    var parsed;
+    try { parsed = new URL(url); } catch (err) { return ""; }
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return "";
+    if (parsed.hostname === "drive.google.com" || parsed.hostname === "docs.google.com") {
+      var matched = parsed.pathname.match(/\/d\/([a-zA-Z0-9_-]{10,})(?:\/|$)/);
+      var id = matched ? matched[1] : parsed.searchParams.get("id");
+      if (id && /^[a-zA-Z0-9_-]{10,}$/.test(id)) {
+        return "https://lh3.googleusercontent.com/d/" + id;
+      }
+    }
+    return parsed.href;
   }
 
   function normalizeSettings(raw) {
@@ -152,7 +199,7 @@ window.API = (function () {
     return {
       headerTitle: obj.headerTitle || "SUNGNAM HIGH SCHOOL",
       issueDate: obj.issueDate || "",
-      blockColor: obj.blockColor || "#2e7d32",
+      blockColor: normalizeColor(obj.blockColor) || "#2e7d32",
       order: parseOrder(obj.order)
     };
   }
@@ -251,6 +298,8 @@ window.API = (function () {
     login: login,
     _readCache: readCache,
     _normalizeArticle: normalizeArticle,
-    _normalizeSettings: normalizeSettings
+    _normalizeSettings: normalizeSettings,
+    _parsePhotos: parsePhotos,
+    _normalizePhotoUrl: normalizePhotoUrl
   };
 })();

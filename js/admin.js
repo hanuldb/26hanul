@@ -186,20 +186,41 @@ window.Admin = (function () {
     var color = document.createElement("input");
     color.id = lbl.htmlFor;
     color.type = "color";
-    color.value = toHexColor(draft.blockColor);
-    color.addEventListener("input", function () {
-      draft.blockColor = color.value;
-      consoleEl.querySelectorAll(".order-item[data-default-color]").forEach(function (item) {
-        item.style.setProperty("--card-color", draft.blockColor);
-        item.querySelector("input[type=color]").value = draft.blockColor;
+    // 기본 색상을 지정하지 않으면 지면 5색(분홍·파랑·초록·보라·주황)을 순서대로 쓴다
+    var paperBtn = button("", "btn btn--ghost", function () { setBlockColor(Reader.PAPER_PALETTE); });
+    color.addEventListener("input", function () { setBlockColor(color.value); });
+
+    function setBlockColor(value) {
+      draft.blockColor = value;
+      showBlockColor();
+      consoleEl.querySelectorAll(".order-item").forEach(function (item, idx) {
+        if (item.hasAttribute("data-default-color")) paintOrderItem(item, "", idx);
       });
-    });
+    }
+    function showBlockColor() {
+      var paper = Reader.isPaperPalette(draft.blockColor);
+      color.value = paper ? Reader.toneHex(0) : toHexColor(draft.blockColor);
+      paperBtn.disabled = paper;
+      paperBtn.textContent = paper ? "지면 5색 적용 중" : "지면 5색으로 되돌리기";
+    }
+    showBlockColor();
+
+    var colorRow = elDiv("settings-field__row");
+    colorRow.appendChild(color);
+    colorRow.appendChild(paperBtn);
     colorField.appendChild(lbl);
-    colorField.appendChild(color);
+    colorField.appendChild(colorRow);
     row.appendChild(colorField);
 
     sec.appendChild(row);
     return sec;
+  }
+
+  // 순서 목록 한 줄의 색 띠와 피커를 열람 화면과 같은 규칙으로 칠한다
+  function paintOrderItem(item, color, idx) {
+    Reader.paintBlock(item, color, draft.blockColor, idx);
+    item.querySelector("input[type=color]").value = color ? toHexColor(color)
+      : Reader.isPaperPalette(draft.blockColor) ? Reader.toneHex(idx) : toHexColor(draft.blockColor);
   }
 
   /* ---------- 배치(순서) + 기사별 색상 조정 ---------- */
@@ -227,10 +248,6 @@ window.Admin = (function () {
     ul.className = "order-list";
     ul.id = "order-list";
 
-    function effectiveColor(id) {
-      return draft.colors[id] || draft.blockColor || "#2e7d32";
-    }
-
     function redraw() {
       var hasOrder = draft.publicationOrder.length > 0;
       orderStatus.textContent = hasOrder ? "지정한 순서로 표시" : "무작위 순서로 표시";
@@ -241,7 +258,6 @@ window.Admin = (function () {
         if (!a) return;
         var li = document.createElement("li");
         li.className = "order-item";
-        li.style.setProperty("--card-color", effectiveColor(id));
         li.toggleAttribute("data-default-color", !draft.colors[id]);
 
         var name = elDiv("order-item__title");
@@ -252,24 +268,23 @@ window.Admin = (function () {
         var colorWrap = elDiv("order-item__color");
         var picker = document.createElement("input");
         picker.type = "color";
-        picker.value = toHexColor(effectiveColor(id));
         picker.setAttribute("aria-label", a.title + " 블록 색상");
         picker.addEventListener("input", function () {
           draft.colors[id] = picker.value;
           li.removeAttribute("data-default-color");
-          li.style.setProperty("--card-color", picker.value);
+          Reader.paintBlock(li, picker.value, draft.blockColor, idx);
         });
         colorWrap.appendChild(picker);
 
         var resetBtn = button("기본색", "btn btn--ghost", function () {
           draft.colors[id] = "";
           li.setAttribute("data-default-color", "");
-          picker.value = toHexColor(draft.blockColor || "#2e7d32");
-          li.style.setProperty("--card-color", effectiveColor(id));
+          paintOrderItem(li, "", idx);
         });
         resetBtn.setAttribute("aria-label", a.title + " 기본 블록 색상 적용");
         colorWrap.appendChild(resetBtn);
         li.appendChild(colorWrap);
+        paintOrderItem(li, draft.colors[id], idx);
 
         var btns = elDiv("order-item__btns");
         var up = button("\u25B2", "", function () { move(idx, -1); });
