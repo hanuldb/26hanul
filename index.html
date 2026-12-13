@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Gowun+Batang:wght@400;700&family=Nanum+Gothic:wght@400;700&family=Nanum+Pen+Script&display=swap" />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-fluid" />
+  <link rel="stylesheet" href="css/styles.css?v=20261213-page-copy" />
 </head>
 <body>
   <!-- ===== 제호 위 띠 (스크롤해도 고정) ===== -->
@@ -52,10 +52,10 @@
         성남고 신문반 한울은<br />신문을 통해 학교 사랑을 배우고<br />세상을 바로 보는 눈을 기르는<br />동아리입니다.
       </p>
     </div>
-    <div class="nameplate__imprint">
-      <p class="masthead__subtitle">미처 싣지 못한 교지의 전문</p>
-      <p><b>만든 곳</b><span>성남고 신문반 한울</span></p>
-      <p><b>홈페이지</b><a href="http://www.sungnam.hs.kr">www.sungnam.hs.kr</a></p>
+    <div class="nameplate__imprint" id="nameplate-imprint">
+      <p class="masthead__subtitle" id="imprint-subtitle">미처 싣지 못한 교지의 전문</p>
+      <p id="imprint-credit"><b id="imprint-credit-label">만든 곳</b><span id="imprint-credit-text">성남고 신문반 한울</span></p>
+      <p id="imprint-website"><b id="imprint-website-label">홈페이지</b><a id="imprint-website-text" href="http://www.sungnam.hs.kr">www.sungnam.hs.kr</a></p>
     </div>
   </div>
 
@@ -119,15 +119,15 @@
     </section>
   </main>
 
-  <footer class="site-footer">
-    <small>성남고등학교 교지 · 미게재 전문 아카이브</small>
+  <footer class="site-footer" id="site-footer">
+    <small id="footer-text">성남고등학교 교지 · 미게재 전문 아카이브</small>
   </footer>
 
   <!-- 모듈 스크립트: 로드 순서 유지 -->
-  <script src="js/api.js?v=20261213-snapshot"></script>
+  <script src="js/api.js?v=20261213-page-copy"></script>
   <script src="js/queue.js?v=20261213-queue"></script>
-  <script src="js/reader.js?v=20261213-fluid"></script>
-  <script src="js/admin.js?v=20261213-snapshot"></script>
-  <script src="js/app.js?v=20261213-queue"></script>
+  <script src="js/reader.js?v=20261213-page-copy"></script>
+  <script src="js/admin.js?v=20261213-page-copy"></script>
+  <script src="js/app.js?v=20261213-page-copy"></script>
 </body>
 </html>
