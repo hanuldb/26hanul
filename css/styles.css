@@ -82,7 +82,7 @@ input, textarea, select { background: var(--paper-bright); }
 }
 :is(input, textarea, select):focus-visible { outline-offset: 1px; }
 
-/* 펼침 표시는 어디서나 ▾ ▴ (열람 화면의 "전문 보기 ▾"와 같은 기호) */
+/* 펼침 표시는 어디서나 ▾ ▴ (열람 화면의 "본문 보기 ▾"와 같은 기호) */
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
 summary::after { content: "▾"; margin-left: 6px; color: var(--muted); }
@@ -398,8 +398,6 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
 }
 
 /* ===== 기사 블록 ===== */
-.article-card { container-type: inline-size; }
-
 .article-card__title {
   margin: 0;
   color: var(--title-ink);
@@ -460,42 +458,16 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
   text-align: center;
 }
 
-/* 사진이 여러 장이면 지면의 이·취임식 기사처럼 나란히 붙인다 */
-.article-card__intro:has(> .article-card__figure ~ .article-card__figure) {
+/* 본문 앞에 사진이 여러 장이면 지면처럼 나란히 붙인다 */
+.article-card__photos { padding-top: 14px; }
+.article-card__photos:has(> .article-card__figure ~ .article-card__figure) {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
   gap: 14px;
   align-items: start;
 }
-.article-card__intro > .article-card__figure:not(:only-of-type) { margin: 0 0 4px; }
-.article-card__intro > .article-card__figure:nth-of-type(even):not(:only-of-type) { transform: rotate(1.6deg); }
-.article-card__intro:has(> .article-card__figure ~ .article-card__figure) > .article-card__lede { grid-column: 1 / -1; }
-
-/* 리드 옆에 사진 한 장만 있을 때 2단(사진/리드) 배치 */
-@container (min-width: 430px) {
-  .article-card__intro:has(> .article-card__figure + .article-card__lede):not(:has(.article-card__figure ~ .article-card__figure)) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 47%);
-    gap: 22px;
-    align-items: start;
-  }
-  .article-card__intro:has(> .article-card__figure + .article-card__lede):not(:has(.article-card__figure ~ .article-card__figure)) > .article-card__figure {
-    order: 1;
-    width: calc(100% + 30px);
-    margin: 4px 0 8px;
-    transform: rotate(2.4deg);
-  }
-  .article-card:nth-child(even) .article-card__intro:has(> .article-card__figure + .article-card__lede):not(:has(.article-card__figure ~ .article-card__figure)) {
-    grid-template-columns: minmax(0, 47%) minmax(0, 1fr);
-  }
-  .article-card:nth-child(even) .article-card__intro:has(> .article-card__figure + .article-card__lede):not(:has(.article-card__figure ~ .article-card__figure)) > .article-card__figure {
-    order: 0;
-    margin-left: -30px;
-    transform: rotate(-2.2deg);
-  }
-  /* 짧은 전문 옆에 세로 사진이 오면 빈칸이 커지므로 높이를 더 줄인다 */
-  .article-card__intro > .article-card__figure:only-of-type .article-card__thumb { max-height: 17rem; }
-}
+.article-card__photos > .article-card__figure:not(:only-of-type) { margin: 0 0 4px; }
+.article-card__photos > .article-card__figure:nth-of-type(even):not(:only-of-type) { transform: rotate(1.6deg); }
 
 /* 본문 중간 [사진N] 으로 끼워 넣은 사진: 문단 흐름 속에서 가운데 정렬 */
 .detail__fulltext .article-card__figure {
@@ -516,20 +488,14 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
 .article-card__lede {
   margin: 0;
   text-indent: 1em;
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  white-space: pre-line;
 }
 .detail__fulltext p { margin: 0; text-indent: 1em; }
 .detail__fulltext p:empty { height: 0.9em; }
 
 .article-card__foot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 18px;
+  justify-content: flex-end;
   margin-top: 16px;
 }
 
@@ -537,6 +503,7 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
   display: flex;
   flex-wrap: wrap;
   gap: 2px 12px;
+  margin-top: 14px;
 }
 .keyword {
   color: var(--title-ink);
@@ -546,7 +513,6 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
 
 .article-card__toggle {
   min-height: 44px;
-  margin-left: auto;
   padding: 0 16px;
   border: 1px solid var(--fold);
   border-radius: var(--radius);
@@ -583,7 +549,6 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
   max-height: 20000px;
 }
 .article-card.is-open .detail__inner { visibility: visible; }
-.article-card.is-open .article-card__lede { display: block; }
 
 .detail__fulltext { padding-top: 14px; }
 
