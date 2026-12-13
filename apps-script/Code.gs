@@ -205,6 +205,16 @@ function readAllArticles_() {
   return list;
 }
 
+var PAGE_COPY_LIMITS = {
+  imprintSubtitle: 160,
+  imprintCreditLabel: 60,
+  imprintCreditText: 160,
+  imprintWebsiteLabel: 60,
+  imprintWebsiteText: 160,
+  imprintWebsiteUrl: 2048,
+  footerText: 160
+};
+
 function readSettings_() {
   var ss = ensureSheets_();
   var sh = ss.getSheetByName(SHEET_SETTINGS);
@@ -224,13 +234,17 @@ function readSettings_() {
       if (parsed && typeof parsed === "object") colors = parsed;
     } catch (e) { colors = {}; }
   }
-  return {
+  var settings = {
     headerTitle: map.headerTitle || "SUNGNAM HIGH SCHOOL",
     issueDate: map.issueDate || "",
     blockColor: map.blockColor || "#2e7d32",
     order: map.order || "",
     colors: colors
   };
+  Object.keys(PAGE_COPY_LIMITS).forEach(function (key) {
+    if (map[key] != null) settings[key] = String(map[key]).trim();
+  });
+  return settings;
 }
 
 function buildSnapshots_() {
@@ -384,6 +398,18 @@ function validateSettings_(data) {
   }
   if (String(data.headerTitle || "").length > 120) return { ok: false, message: "headerTitle too long" };
   if (String(data.issueDate || "").length > 60) return { ok: false, message: "issueDate too long" };
+  var copyKeys = Object.keys(PAGE_COPY_LIMITS);
+  for (var n = 0; n < copyKeys.length; n++) {
+    var key = copyKeys[n];
+    if (data[key] === undefined) continue;
+    if (typeof data[key] !== "string" || data[key].trim().length > PAGE_COPY_LIMITS[key]) {
+      return { ok: false, message: key + " invalid" };
+    }
+  }
+  var website = (data.imprintWebsiteUrl || "").trim();
+  if (website && !/^https?:\/\/[^\s\\/@?#<>"']+(?:[/?#][^\s\\<>"']*)?$/i.test(website)) {
+    return { ok: false, message: "홈페이지 주소는 http:// 또는 https://로 시작해야 합니다." };
+  }
   return { ok: true };
 }
 
@@ -399,6 +425,11 @@ function writeSettings_(data) {
     // per-article colors live in the Settings sheet (not an Articles column) as a JSON map
     colors: (data.colors && typeof data.colors === "object") ? JSON.stringify(data.colors) : undefined
   };
+  Object.keys(PAGE_COPY_LIMITS).forEach(function (key) {
+    if (typeof data[key] !== "string") return;
+    var text = data[key].trim();
+    pairs[key] = text ? "'" + text : ""; // 안내 문구는 수식이나 숫자로 변환하지 않는다.
+  });
 
   var lastRow = sh.getLastRow();
   var rowByKey = {};
@@ -430,7 +461,7 @@ function handleListAllArticles_(body) {
   if (!verifyToken_(body.token)) {
     return respond_({ status: "UNAUTHORIZED", message: "invalid token" });
   }
-  return respond_({ status: "SUCCESS", articles: readAllArticles_() });
+  return respond_({ status: "SUCCESS", articles: readAllArticles_(), settings: readSettings_() });
 }
 
 /* saveArticle: upsert one article row by id (new id generated when absent). */
@@ -918,6 +949,9 @@ function fingerprint_(data) {
     order: Array.isArray(data.order) ? data.order.join(",") : "",
     colors: data.colors && typeof data.colors === "object" ? stableColors_(data.colors) : ""
   };
+  Object.keys(PAGE_COPY_LIMITS).forEach(function (key) {
+    if (typeof data[key] === "string") norm[key] = data[key].trim();
+  });
   return hmac_(JSON.stringify(norm), "fp");
 }
 
