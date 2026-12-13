@@ -89,6 +89,7 @@ window.App = (function () {
         return;
       }
       if (rec.action === "saveArticle") Admin.articleSaved(rec);
+      if (rec.action === "saveSettings" && Admin.settingsSaved) Admin.settingsSaved(rec);
       flash("저장 완료 · 변경사항이 게시에 반영됩니다(수십 초 내).", "success");
     };
     window.onQueueError = function (rec, err) {

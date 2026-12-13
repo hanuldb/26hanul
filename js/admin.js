@@ -191,22 +191,31 @@ window.Admin = (function () {
     var token = AdminSession.getToken();
     var uploadsSeen = uploadsDone;
     saveAfterUpload = {};
-    var listReq = API.postToScript({ action: "listAllArticles", token: token })
+    var contentReq = API.postToScript({ action: "listAllArticles", token: token })
       .then(function (json) {
         if (!json || !Array.isArray(json.articles)) throw new API.ApiError("PARSE", "전체 기사 목록을 읽을 수 없습니다.");
-        return json.articles.map(API._normalizeArticle);
+        return {
+          articles: json.articles.map(API._normalizeArticle),
+          settings: json.settings && API._normalizeSettings(json.settings)
+        };
       })
       .catch(function () {
-        return API.getArticles().then(function (result) { return result.data; });
+        return API.getArticles().then(function (result) { return { articles: result.data }; });
       });
 
-    Promise.all([listReq, API.getSettings()])
-      .then(function (r) {
+    contentReq.then(function (result) {
+      if (result.settings) return result;
+      return API.getSettings().then(function (response) {
+        result.settings = response.data;
+        return result;
+      });
+    })
+      .then(function (result) {
         if (!token || AdminSession.getToken() !== token || !inAdmin()) return;
         // 불러오는 사이 업로드가 끝났으면 방금 읽은 목록에 그 사진이 없을 수 있어 다시 읽는다
         if (uploadsDone !== uploadsSeen) return renderConsole();
-        var articles = r[0];
-        var settings = r[1].data;
+        var articles = result.articles;
+        var settings = result.settings;
 
         articlesById = {};
         articles.forEach(function (a) { articlesById[a.id] = a; });
@@ -222,12 +231,18 @@ window.Admin = (function () {
           blockColor: settings.blockColor,
           order: buildOrder(settings.order, articles),
           publicationOrder: settings.order.slice(),
-          colors: colors
+          colors: colors,
+          pageCopy: {},
+          editedPageCopy: new Set()
         };
+        API.PAGE_COPY_FIELDS.forEach(function (field) {
+          draft.pageCopy[field.key] = settings[field.key];
+        });
         unsaved.clear();
         consoleEl.innerHTML = "";
         consoleEl.appendChild(buildToolbar());
         consoleEl.appendChild(buildSettingsSection());
+        consoleEl.appendChild(buildPageCopySection());
         consoleEl.appendChild(buildEditorSection(articles));
         consoleEl.appendChild(buildOrderSection(articles));
         consoleEl.appendChild(buildDbSection(articles));
@@ -324,6 +339,26 @@ window.Admin = (function () {
     colorField.appendChild(colorRow);
     row.appendChild(colorField);
 
+    sec.appendChild(row);
+    return sec;
+  }
+
+  function buildPageCopySection() {
+    var sec = elDiv("admin-section");
+    sec.appendChild(sectionTitle("제호 아래 띠 · 페이지 하단"));
+    var help = document.createElement("p");
+    help.className = "settings-copy-note";
+    help.textContent = "표시 문구를 비우면 해당 항목이 숨겨집니다. 홈페이지 주소는 http:// 또는 https://로 시작합니다.";
+    sec.appendChild(help);
+    var row = elDiv("settings-row settings-row--page-copy");
+    API.PAGE_COPY_FIELDS.forEach(function (field) {
+      var key = field.key;
+      row.appendChild(textField("admin-page-copy-" + key, field.label, draft.pageCopy[key], function (value) {
+        draft.pageCopy[key] = value;
+        draft.editedPageCopy.add(key);
+        markDirty(draft);
+      }, { type: key === "imprintWebsiteUrl" ? "url" : "text", limit: field.limit }));
+    });
     sec.appendChild(row);
     return sec;
   }
@@ -969,12 +1004,14 @@ window.Admin = (function () {
 
   /* ---------- 저장(큐 경유) ---------- */
   function onSave() {
-    if (!AdminSession.isLoggedIn()) {
-      alert("세션이 만료되었습니다. 다시 로그인해 주세요.");
-      logout();
-      return;
-    }
+    if (!requireSession()) return;
     if (enqueueing || saveQueue.length) return;
+    if (draft.editedPageCopy.has("imprintWebsiteUrl")) {
+      var website = document.getElementById("admin-page-copy-imprintWebsiteUrl");
+      var value = website.value.trim();
+      website.setCustomValidity(value && !API.normalizeWebsiteUrl(value) ? "http:// 또는 https://로 시작하는 주소를 입력해 주세요." : "");
+      if (!website.reportValidity()) return;
+    }
     enqueueing = true;
     var saveBtn = document.getElementById("admin-save-btn");
     setSaveButton(saveBtn);
@@ -992,6 +1029,9 @@ window.Admin = (function () {
       order: draft.publicationOrder.slice(),
       colors: colors
     };
+    draft.editedPageCopy.forEach(function (key) {
+      payload[key] = draft.pageCopy[key].trim();
+    });
 
     enqueueWrite("saveSettings", payload, draft)
       .then(function (record) {
@@ -1003,6 +1043,13 @@ window.Admin = (function () {
         enqueueing = false;
         setSaveButton(document.getElementById("admin-save-btn"));
       });
+  }
+
+  function settingsSaved(rec) {
+    if (!draft) return;
+    draft.editedPageCopy.forEach(function (key) {
+      if (draft.pageCopy[key].trim() === rec.payload[key]) draft.editedPageCopy.delete(key);
+    });
   }
 
   function updateSaveState(records) {
@@ -1047,16 +1094,20 @@ window.Admin = (function () {
     b.addEventListener("click", onClick);
     return b;
   }
-  function textField(id, labelText, value, onInput) {
+  function textField(id, labelText, value, onInput, options) {
     var f = elDiv("settings-field");
     var l = document.createElement("label");
     l.textContent = labelText;
     l.htmlFor = id;
     var i = document.createElement("input");
     i.id = id;
-    i.type = "text";
+    i.type = options ? options.type : "text";
+    if (options) i.maxLength = options.limit;
     i.value = value || "";
-    i.addEventListener("input", function () { onInput(i.value); });
+    i.addEventListener("input", function () {
+      i.setCustomValidity("");
+      onInput(i.value);
+    });
     f.appendChild(l);
     f.appendChild(i);
     return f;
@@ -1156,6 +1207,7 @@ window.Admin = (function () {
     updateSaveState: updateSaveState,
     photoUploaded: photoUploaded,
     articleSaved: articleSaved,
+    settingsSaved: settingsSaved,
     _isDirty: function () { return unsaved.size > 0; }
   };
 })();
