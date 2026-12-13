@@ -2,7 +2,7 @@
    reader.js — 열람 탭
    - 정적 JSON 에서 기사/설정을 읽어 교지풍 카드로 렌더
    - 새로고침마다 무작위 셔플(설정의 order 가 있으면 우선 적용)
-   - 블록 클릭 시 아코디언으로 전문/본문/출처 펼침·접힘
+   - 전문은 카드에 표시하고, 아코디언으로 본문과 출처를 펼침·접힘
    - 읽기 실패 시 "마지막 성공 캐시" 폴백 안내
    ========================================================= */
 
@@ -351,26 +351,21 @@ window.Reader = (function () {
     if (a.subtitle) head.appendChild(el("p", "article-card__subtitle", a.subtitle));
     card.appendChild(head);
 
-    // 본문 영역
     var body = el("div", "article-card__body");
+    var lede = String(a.lede || "").trim();
+    if (lede) body.appendChild(el("p", "article-card__lede", lede));
 
+    // 본문에서 [사진N] 표식이 가리키는 사진은 문단 위치에, 나머지는 본문 위에 둔다.
     var photos = a.photos && a.photos.length ? a.photos : (a.image ? [{ src: a.image, caption: "" }] : []);
-    // 본문에서 [사진N] 표식이 가리키는 사진은 본문 위치에, 나머지는 맨 위에 둔다
     var usedInBody = bodyPhotoRefs(a.body);
-
-    // 사진(표식 없는 것) + 리드(전문)
-    var topPhotos = [];
-    photos.forEach(function (ph, i) { if (usedInBody.indexOf(i + 1) === -1) topPhotos.push({ ph: ph, i: i }); });
-    if (topPhotos.length || a.lede) {
-      var intro = el("div", "article-card__intro");
-      topPhotos.forEach(function (entry) { intro.appendChild(renderFigure(entry.ph, a.id, entry.i, photos)); });
-      if (a.lede) intro.appendChild(el("p", "article-card__lede", a.lede));
-      body.appendChild(intro);
-    }
-
-    // 아코디언 상세(본문 + 바이라인) — 리드에 바로 이어진다
     var detail = el("div", "article-card__detail");
     var inner = el("div", "detail__inner");
+    var gallery = el("div", "article-card__photos");
+    photos.forEach(function (photo, i) {
+      if (usedInBody.indexOf(i + 1) === -1) gallery.appendChild(renderFigure(photo, a.id, i, photos));
+    });
+    if (gallery.childElementCount) inner.appendChild(gallery);
+
     var ft = el("div", "detail__fulltext");
     // 시트의 줄바꿈 한 번 = 문단 하나(빈 줄은 빈 문단으로 남겨 간격 유지)
     // 문단 안의 [사진N] 은 해당 위치에 사진을 끼워 넣고 표식 텍스트는 제거
@@ -379,17 +374,17 @@ window.Reader = (function () {
     });
     inner.appendChild(ft);
     if (a.source || a.author) inner.appendChild(renderByline(a.source, a.author));
-    detail.appendChild(inner);
-    body.appendChild(detail);
-
-    // 핵심어 + 펼침 버튼
-    var foot = el("div", "article-card__foot");
     if (a.keywords && a.keywords.length) {
       var kwWrap = el("div", "article-card__keywords");
       a.keywords.forEach(function (k) { kwWrap.appendChild(el("span", "keyword", k)); });
-      foot.appendChild(kwWrap);
+      inner.appendChild(kwWrap);
     }
-    var toggle = el("button", "article-card__toggle", "전문 보기 ▾");
+    detail.appendChild(inner);
+    body.appendChild(detail);
+
+    var foot = el("div", "article-card__foot");
+    var showBodyLabel = "본문 보기 ▾";
+    var toggle = el("button", "article-card__toggle", showBodyLabel);
     toggle.type = "button";
     toggle.setAttribute("aria-expanded", "false");
     foot.appendChild(toggle);
@@ -401,7 +396,7 @@ window.Reader = (function () {
     toggle.addEventListener("click", function () {
       var open = card.classList.toggle("is-open");
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
-      toggle.textContent = open ? "접기 ▴" : "전문 보기 ▾";
+      toggle.textContent = open ? "접기 ▴" : showBodyLabel;
       // 긴 글 끝에서 접으면 엉뚱한 위치에 남으므로 해당 기사 머리로 되돌린다
       if (!open && card.getBoundingClientRect().top < 0) card.scrollIntoView({ block: "start" });
     });
