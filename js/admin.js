@@ -47,7 +47,12 @@ window.Admin = (function () {
   var saveQueue = [];
   var enqueueing = false;
   var articlesById = {};   // 편집용 전체 기사(숨김 포함) 원본(한글 키)
-  var dirty = false;       // 저장하지 않은 편집 여부
+  // 저장하지 않은 편집이 있는 대상: 기사 객체들, 또는 draft(표시 설정·배치·색상)
+  var unsaved = new Set();
+  var uploading = {};      // 사진을 올리는 중인 기사 id
+  var preparingUploads = {}; // 파일을 읽어 큐에 넣기 전인 기사 id
+  var saveAfterUpload = {}; // 사진이 올라간 뒤 저장할 기사 id
+  var uploadsDone = 0;     // 끝난 업로드 수(목록을 불러오는 사이 끝났는지 확인용)
   var idleTimer = null;
   var redrawOrder = function () {}; // 순서 목록 다시 그리기(buildOrderSection 이 채움)
 
@@ -61,28 +66,21 @@ window.Admin = (function () {
 
     loginForm.addEventListener("submit", onLogin);
 
-    // 보안 강화: 탭 숨김/블러 시 자동 로그아웃
-    window.addEventListener("blur", onBlurLogout);
-    document.addEventListener("visibilitychange", function () {
-      if (document.hidden) onBlurLogout();
-    });
-    // 관리자 영역에서 조작하면 유휴 타이머를 되살린다
+    // 보안: 관리자 화면에서 조작할 때마다 유휴 타이머를 되살린다.
+    // (blur/탭 숨김 자동 로그아웃은 모바일 색상 선택·주소창 조작 등에서
+    //  즉시 튕겨나오는 문제가 있어 제거했다. 세션은 '관리자 영역을 벗어날 때'
+    //  app.js 의 Admin.leave() 에서 파기하고, 그 외에는 유휴 시간으로만 만료한다.)
     ["pointerdown", "keydown"].forEach(function (evt) {
       document.addEventListener(evt, onActivity, true);
+    });
+    // 창을 닫거나 새로고침할 때도 브라우저가 확인하게 한다
+    window.addEventListener("beforeunload", function (e) {
+      if (unsaved.size) { e.preventDefault(); e.returnValue = ""; }
     });
   }
 
   function inAdmin() {
     return consoleEl && !consoleEl.hidden;
-  }
-
-  function onBlurLogout() {
-    // 콘솔이 열려 있는 동안에만 세션을 파기(열람 화면에서는 세션이 이미 없음)
-    if (inAdmin() && AdminSession.isLoggedIn()) {
-      AdminSession.clear();
-      stopIdleTimer();
-      showLogin();
-    }
   }
 
   function onActivity() {
@@ -107,11 +105,16 @@ window.Admin = (function () {
   /* 관리자 영역을 떠날 때 호출(app.js). 저장 안 한 편집이 있으면 확인 후 세션 파기.
      반환: 떠나도 되면 true, 사용자가 취소하면 false. */
   function leave() {
-    if (dirty) {
-      var ok = window.confirm("저장하지 않은 변경사항이 있습니다. 그래도 나가시겠습니까?");
+    if (unsaved.size) {
+      // 저장 버튼이 기사마다 따로 있으므로 무엇이 남았는지 알려 준다
+      var names = [];
+      unsaved.forEach(function (item) {
+        names.push(item === draft ? "· 표시 설정·배치·색상" : "· 기사: " + (item.title || "(제목 없음)"));
+      });
+      var ok = window.confirm("저장하지 않은 변경사항이 있습니다.\n" + names.join("\n") + "\n그래도 나가시겠습니까?");
       if (!ok) return false;
     }
-    dirty = false;
+    unsaved.clear();
     stopIdleTimer();
     AdminSession.clear();
     return true;
@@ -127,6 +130,7 @@ window.Admin = (function () {
   }
 
   function showLogin() {
+    unsaved.clear(); // 아래에서 콘솔을 비우므로 남은 편집도 없다
     loginEl.hidden = false;
     consoleEl.hidden = true;
     consoleEl.textContent = "";
@@ -173,7 +177,6 @@ window.Admin = (function () {
   }
 
   function logout() {
-    dirty = false;
     stopIdleTimer();
     AdminSession.clear();
     showLogin();
@@ -181,10 +184,12 @@ window.Admin = (function () {
 
   /* ---------- 콘솔 렌더 ---------- */
   function renderConsole() {
-    consoleEl.textContent = "관리자 설정을 불러오는 중…";
+    consoleEl.innerHTML = '<p class="reader__status">관리자 설정을 불러오는 중…</p>';
     // 관리자는 숨김 기사까지 편집해야 하므로 인증된 listAllArticles(POST)로 전체 행을 읽는다.
     // (읽기지만 공개 스냅샷에는 없는 숨김 기사가 필요하므로 큐가 아닌 직접 호출)
     var token = AdminSession.getToken();
+    var uploadsSeen = uploadsDone;
+    saveAfterUpload = {};
     var listReq = API.postToScript({ action: "listAllArticles", token: token })
       .then(function (json) { return (json && json.articles) || []; })
       .catch(function () { return null; }); // 실패 시 공개 스냅샷으로 폴백
@@ -192,6 +197,8 @@ window.Admin = (function () {
     Promise.all([listReq, API.getSettings(), API.getArticles()])
       .then(function (r) {
         if (!token || AdminSession.getToken() !== token || !inAdmin()) return;
+        // 불러오는 사이 업로드가 끝났으면 방금 읽은 목록에 그 사진이 없을 수 있어 다시 읽는다
+        if (uploadsDone !== uploadsSeen) return renderConsole();
         var rawAll = r[0];
         var settings = r[1].data;
         var publicArticles = r[2].data || [];
@@ -207,8 +214,11 @@ window.Admin = (function () {
         articlesById = {};
         articles.forEach(function (a) { articlesById[a.id] = a; });
 
+        // 기사별 색은 설정 시트의 colors 맵(기사 id 기준)에서 불러온다
         var colors = {};
-        articles.forEach(function (a) { colors[a.id] = a.color || ""; });
+        articles.forEach(function (a) {
+          colors[a.id] = (settings.colors && settings.colors[a.id]) || "";
+        });
         draft = {
           headerTitle: settings.headerTitle,
           issueDate: settings.issueDate,
@@ -217,7 +227,7 @@ window.Admin = (function () {
           publicationOrder: settings.order.slice(),
           colors: colors
         };
-        dirty = false;
+        unsaved.clear();
         consoleEl.innerHTML = "";
         consoleEl.appendChild(buildToolbar());
         consoleEl.appendChild(buildSettingsSection());
@@ -232,7 +242,7 @@ window.Admin = (function () {
       });
   }
 
-  function markDirty() { dirty = true; }
+  function markDirty(item) { unsaved.add(item); }
 
   // 저장된 order + 신규 기사를 합쳐 전체 순서 배열 구성
   function buildOrder(order, articles) {
@@ -262,7 +272,7 @@ window.Admin = (function () {
     actions.appendChild(button("열람으로 돌아가기", "btn btn--ghost", function () {
       App.showReader();
     }));
-    actions.appendChild(button("로그아웃", "btn", logout));
+    actions.appendChild(button("로그아웃", "btn", function () { if (leave()) showLogin(); }));
 
     bar.appendChild(actions);
     return bar;
@@ -275,8 +285,8 @@ window.Admin = (function () {
 
     var row = elDiv("settings-row");
 
-    row.appendChild(textField("admin-header-title", "헤더 제목", draft.headerTitle, function (v) { draft.headerTitle = v; }));
-    row.appendChild(textField("admin-issue-date", "발행 표시", draft.issueDate, function (v) { draft.issueDate = v; }));
+    row.appendChild(textField("admin-header-title", "헤더 제목", draft.headerTitle, function (v) { draft.headerTitle = v; markDirty(draft); }));
+    row.appendChild(textField("admin-issue-date", "발행 표시", draft.issueDate, function (v) { draft.issueDate = v; markDirty(draft); }));
 
     // 색상 피커
     var colorField = elDiv("settings-field");
@@ -287,11 +297,12 @@ window.Admin = (function () {
     color.id = lbl.htmlFor;
     color.type = "color";
     // 기본 색상을 지정하지 않으면 지면 5색(분홍·파랑·초록·보라·주황)을 순서대로 쓴다
-    var paperBtn = button("", "btn btn--ghost", function () { setBlockColor(Reader.PAPER_PALETTE); });
+    var paperBtn = button("", "btn btn--small btn--ghost", function () { setBlockColor(Reader.PAPER_PALETTE); });
     color.addEventListener("input", function () { setBlockColor(color.value); });
 
     function setBlockColor(value) {
       draft.blockColor = value;
+      markDirty(draft);
       showBlockColor();
       redrawOrder();
     }
@@ -324,8 +335,7 @@ window.Admin = (function () {
   // 기사 색상은 여기서만 바꾼다: 편집기의 선택 상자와 순서 목록의 스와치를 함께 맞춘다
   function setArticleColor(id, color) {
     draft.colors[id] = color;
-    if (articlesById[id]) articlesById[id].color = color;
-    markDirty();
+    markDirty(draft);
     eachWithId(".order-item", id, function (item) { paintOrderItem(item, color); });
     eachWithId(".editor-item", id, function (item) { item.querySelector("select").value = color; });
   }
@@ -349,6 +359,14 @@ window.Admin = (function () {
     paintBadge(badge, published);
     return badge;
   }
+  // 시트에서 직접 숨긴 행 표시(게시여부와 별개)
+  function sheetHiddenBadge() {
+    var badge = statusBadge(false);
+    badge.textContent = "시트 숨김";
+    return badge;
+  }
+  // 방문자에게 실제로 보이는 기사인지(게시여부와 시트 행 숨김을 함께 본다)
+  function isPublic(a) { return a.published && !a.hiddenInSheet; }
   function paintBadge(badge, published) {
     badge.className = "status-badge" + (published ? "" : " is-hidden");
     badge.textContent = published ? "게시" : "숨김";
@@ -366,7 +384,7 @@ window.Admin = (function () {
     var resetOrder = button("무작위로 되돌리기", "btn btn--ghost", function () {
       draft.publicationOrder = [];
       draft.order = buildOrder([], articles);
-      markDirty();
+      markDirty(draft);
       redraw();
     });
     controls.appendChild(orderStatus);
@@ -390,7 +408,7 @@ window.Admin = (function () {
         li.className = "order-item";
         li.setAttribute("data-id", id);
         li.setAttribute("data-color-index", shown);
-        if (a.published) shown++;
+        if (isPublic(a)) shown++;
 
         // 드래그 손잡이 + draggable
         li.setAttribute("draggable", "true");
@@ -403,7 +421,7 @@ window.Admin = (function () {
         var name = elDiv("order-item__title");
         name.textContent = hasOrder ? (idx + 1) + ". " + a.title : a.title;
         li.appendChild(name);
-        if (!a.published) li.appendChild(statusBadge(false));
+        if (!isPublic(a)) li.appendChild(a.hiddenInSheet ? sheetHiddenBadge() : statusBadge(false));
 
         // 기사별 색상: 5색 스와치 + 기본색만 (자유 색상 입력 없음)
         var toneWrap = elDiv("order-item__tones");
@@ -416,10 +434,10 @@ window.Admin = (function () {
         paintOrderItem(li, draft.colors[id]);
 
         var btns = elDiv("order-item__btns");
-        var up = button("\u25B2", "", function () { move(idx, -1); });
+        var up = button("\u25B2", "btn btn--icon", function () { move(idx, -1); });
         up.disabled = idx === 0;
         up.setAttribute("aria-label", a.title + " 위로 이동");
-        var down = button("\u25BC", "", function () { move(idx, +1); });
+        var down = button("\u25BC", "btn btn--icon", function () { move(idx, +1); });
         down.disabled = idx === draft.order.length - 1;
         down.setAttribute("aria-label", a.title + " 아래로 이동");
         btns.appendChild(up);
@@ -445,7 +463,7 @@ window.Admin = (function () {
       draft.order[idx] = draft.order[j];
       draft.order[j] = t;
       draft.publicationOrder = draft.order.slice();
-      markDirty();
+      markDirty(draft);
       redraw();
       var movedControls = ul.children[j].querySelectorAll(".order-item__btns button");
       var nextControl = movedControls[dir < 0 ? 0 : 1];
@@ -487,7 +505,7 @@ window.Admin = (function () {
         draft.order.splice(from, 1);
         draft.order.splice(to, 0, fromId);
         draft.publicationOrder = draft.order.slice();
-        markDirty();
+        markDirty(draft);
         redraw();
       });
     }
@@ -528,27 +546,29 @@ window.Admin = (function () {
     var label = document.createElement("span");
     label.textContent = a.title || "(제목 없음)";
     summary.appendChild(badge);
+    if (a.hiddenInSheet) summary.appendChild(sheetHiddenBadge());
     summary.appendChild(label);
     details.appendChild(summary);
 
     var fields = elDiv("editor-fields");
-    fields.appendChild(editorText("제목", a.title, function (v) { a.title = v; label.textContent = v || "(제목 없음)"; markDirty(); redrawOrder(); }));
-    fields.appendChild(editorText("부제", a.subtitle, function (v) { a.subtitle = v; markDirty(); }));
-    fields.appendChild(editorText("섹션", a.section, function (v) { a.section = v; markDirty(); }));
-    fields.appendChild(editorTextarea("전문", a.lede, function (v) { a.lede = v; markDirty(); }));
-    fields.appendChild(editorTextarea("본문", a.body, function (v) { a.body = v; markDirty(); }));
-    fields.appendChild(editorText("출처", a.source, function (v) { a.source = v; markDirty(); }));
-    fields.appendChild(editorText("핵심어(쉼표 구분)", (a.keywords || []).join(", "), function (v) { a._keywordsRaw = v; markDirty(); }));
-    fields.appendChild(editorTextarea("사진(한 줄에 URL | 캡션)", a._photosRaw != null ? a._photosRaw : photosToText(a.photos), function (v) { a._photosRaw = v; markDirty(); }));
+    fields.appendChild(editorText("제목", a.title, function (v) { a.title = v; label.textContent = v || "(제목 없음)"; markDirty(a); redrawOrder(); }));
+    fields.appendChild(editorText("부제", a.subtitle, function (v) { a.subtitle = v; markDirty(a); }));
+    fields.appendChild(editorText("섹션", a.section, function (v) { a.section = v; markDirty(a); }));
+    fields.appendChild(editorTextarea("전문", a.lede, function (v) { a.lede = v; markDirty(a); }));
+    fields.appendChild(editorTextarea("본문", a.body, function (v) { a.body = v; markDirty(a); }));
+    fields.appendChild(editorText("기자(글쓴이)", a.author, function (v) { a.author = v; markDirty(a); }));
+    fields.appendChild(editorTextarea("출처 (자료별로 한 줄)", a.source, function (v) { a.source = v; markDirty(a); }));
+    fields.appendChild(editorText("핵심어(쉼표 구분)", (a.keywords || []).join(", "), function (v) { a._keywordsRaw = v; markDirty(a); }));
+    fields.appendChild(buildPhotoManager(a));
 
-    // 색상: 5색 + 기본색 셀렉트(자유 색상 입력 없음)
+    // 색상: 5색 + 기본색 셀렉트(자유 색상 입력 없음). 값은 설정의 colors 맵에 저장
     fields.appendChild(editorColorSelect("색상", a));
 
     // 게시여부
     fields.appendChild(editorCheckbox("게시", a.published, function (v) {
       a.published = v;
       paintBadge(badge, v);
-      markDirty();
+      markDirty(a);
       redrawOrder();
     }));
 
@@ -562,17 +582,239 @@ window.Admin = (function () {
     return li;
   }
 
+  /* ---------- 사진 관리자 (업로드 / 이동 / 캡션 / 재배치 / 떼어내기) ---------- */
+  // a._photosRaw(한 줄 "URL | 캡션")을 기준으로 동작한다. 서버 저장은 기존 saveArticle 경로.
+  function photoLines(a) {
+    var raw = a._photosRaw != null ? a._photosRaw : photosToText(a.photos);
+    return String(raw || "").split(/\r?\n/).filter(function (s) { return s.trim(); });
+  }
+  function setPhotoLines(a, lines) {
+    a._photosRaw = lines.join("\n");
+    if (a._syncPhotoText) a._syncPhotoText();
+    markDirty(a);
+  }
+  function parsePhotoLine(line) {
+    var m = String(line || "").split(/\|(.*)/s);
+    return { src: String(m[0] || "").trim(), caption: String(m[1] || "").trim() };
+  }
+  function composePhotoLine(src, caption) {
+    return caption ? (src + " | " + caption) : src;
+  }
+
+  function buildPhotoManager(a) {
+    var f = elDiv("editor-field photo-manager");
+    f.setAttribute("role", "group");
+    f.setAttribute("aria-label", "사진");
+    var lbl = elDiv("editor-field__label");
+    lbl.textContent = "사진";
+    f.appendChild(lbl);
+
+    var list = elDiv("photo-list");
+    f.appendChild(list);
+
+    function redraw() {
+      list.innerHTML = "";
+      var lines = photoLines(a);
+      lines.forEach(function (line, idx) {
+        list.appendChild(buildPhotoRow(a, line, idx, lines.length, redraw));
+      });
+    }
+    redraw();
+
+    // 업로드: 기사에 사진을 추가(서버가 Drive 저장 + 사진 셀에 줄 추가 + 재게시)
+    var upRow = elDiv("photo-upload");
+    var sizeMb = (API.MAX_PHOTO_BYTES / (1024 * 1024)).toFixed(0);
+    var file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/*";
+    file.className = "photo-upload__input";
+    file.setAttribute("aria-label", "사진 올리기");
+    var note = document.createElement("span");
+    note.className = "photo-upload__note";
+    note.textContent = "최대 " + sizeMb + " MB · 비율 유지";
+    file.addEventListener("change", function () {
+      var chosen = file.files && file.files[0];
+      if (!chosen) return;
+      uploadPhoto(a, chosen);
+      file.value = "";
+    });
+    upRow.appendChild(file);
+    upRow.appendChild(note);
+    f.appendChild(upRow);
+
+    // 원문 편집(폴백): 직접 "URL | 캡션" 줄을 고치고 싶을 때
+    var fallback = document.createElement("details");
+    fallback.className = "photo-fallback";
+    var fsum = document.createElement("summary");
+    fsum.textContent = "직접 편집(URL | 캡션)";
+    fallback.appendChild(fsum);
+    var ta = document.createElement("textarea");
+    ta.setAttribute("aria-label", "사진 주소와 캡션 직접 편집");
+    ta.value = a._photosRaw != null ? a._photosRaw : photosToText(a.photos);
+    ta.addEventListener("input", function () { a._photosRaw = ta.value; markDirty(a); });
+    ta.addEventListener("change", redraw);
+    fallback.appendChild(ta);
+    f.appendChild(fallback);
+
+    // 캡션 칸에서 고친 내용을 직접 편집 칸에도 맞춘다(따로 두면 옛 캡션으로 되돌아간다)
+    a._syncPhotoText = function () {
+      ta.value = a._photosRaw != null ? a._photosRaw : photosToText(a.photos);
+    };
+    a._redrawPhotos = function () {
+      a._syncPhotoText();
+      redraw();
+    };
+    // 올라간 사진을 끝에 한 줄만 더한다. 목록을 새로 그리지 않아 입력 중인 칸의 커서가 유지된다
+    a._addPhoto = function (line) {
+      var end = ta.value.length;
+      ta.setRangeText((/[^\n]$/.test(ta.value) ? "\n" : "") + line, end, end, "preserve");
+      a._photosRaw = ta.value;
+      var total = photoLines(a).length;
+      if (list.children.length !== total - 1) { redraw(); return; }
+      if (list.lastChild) list.lastChild.querySelector(".photo-row__btns button:nth-child(2)").disabled = false;
+      list.appendChild(buildPhotoRow(a, line, total - 1, total, redraw));
+    };
+    return f;
+  }
+
+  function buildPhotoRow(a, line, idx, total, redraw) {
+    var parsed = parsePhotoLine(line);
+    var row = elDiv("photo-row");
+
+    var thumb = document.createElement("img");
+    thumb.className = "photo-row__thumb";
+    thumb.src = API._normalizePhotoUrl(parsed.src);
+    thumb.alt = "";
+    thumb.loading = "lazy";
+    row.appendChild(thumb);
+
+    var cap = document.createElement("input");
+    cap.type = "text";
+    cap.className = "photo-row__caption";
+    cap.value = parsed.caption;
+    cap.placeholder = "캡션";
+    cap.setAttribute("aria-label", "사진 " + (idx + 1) + " 캡션");
+    cap.addEventListener("input", function () {
+      var lines = photoLines(a);
+      lines[idx] = composePhotoLine(parsed.src, cap.value.trim());
+      setPhotoLines(a, lines);
+    });
+    row.appendChild(cap);
+
+    var btns = elDiv("photo-row__btns");
+    var up = button("\u25B2", "btn btn--icon", function () { reorderPhoto(a, idx, -1, redraw); });
+    up.disabled = idx === 0;
+    up.setAttribute("aria-label", "사진 위로");
+    var down = button("\u25BC", "btn btn--icon", function () { reorderPhoto(a, idx, +1, redraw); });
+    down.disabled = idx === total - 1;
+    down.setAttribute("aria-label", "사진 아래로");
+    var moveBtn = button("이동", "btn btn--small", function () { movePhoto(a, idx); });
+    moveBtn.setAttribute("aria-label", "다른 기사로 이동");
+    var detach = button("떼어내기", "btn btn--small btn--danger", function () { detachPhoto(a, idx); });
+    btns.appendChild(up);
+    btns.appendChild(down);
+    btns.appendChild(moveBtn);
+    btns.appendChild(detach);
+    row.appendChild(btns);
+    return row;
+  }
+
+  function reorderPhoto(a, idx, dir, redraw) {
+    var lines = photoLines(a);
+    var j = idx + dir;
+    if (j < 0 || j >= lines.length) return;
+    var t = lines[idx]; lines[idx] = lines[j]; lines[j] = t;
+    setPhotoLines(a, lines);
+    if (a._redrawPhotos) a._redrawPhotos(); else redraw();
+  }
+
+  // 떼어내기: 줄을 제거한 뒤 Drive 파일 제목에 [미반영] 표시(markPhotoUnused)하고, 기사 저장.
+  function detachPhoto(a, idx) {
+    if (!requireSession()) return;
+    var lines = photoLines(a);
+    var removed = parsePhotoLine(lines[idx] || "");
+    if (!window.confirm("이 사진을 기사에서 떼어낼까요? (Drive 파일 제목에 [미반영] 표시됩니다)")) return;
+    lines.splice(idx, 1);
+    setPhotoLines(a, lines);
+    if (a._redrawPhotos) a._redrawPhotos();
+    if (removed.src) WriteQueue.enqueue("markPhotoUnused", { url: removed.src });
+    saveArticleEdit(a);
+  }
+
+  // 이동: 현재 기사에서 줄을 빼고 선택한 다른 기사에 붙인 뒤, 두 기사 모두 저장.
+  function movePhoto(a, idx) {
+    if (!requireSession()) return;
+    var others = Object.keys(articlesById)
+      .map(function (id) { return articlesById[id]; })
+      .filter(function (o) { return o && o.id !== a.id; });
+    if (!others.length) { alert("이동할 다른 기사가 없습니다."); return; }
+    var labels = others.map(function (o, i) { return (i + 1) + ". " + (o.title || "(제목 없음)"); }).join("\n");
+    var pick = window.prompt("사진을 옮길 기사 번호를 입력하세요:\n" + labels);
+    if (pick == null) return;
+    var n = parseInt(String(pick).trim(), 10);
+    if (!(n >= 1 && n <= others.length)) { alert("올바른 번호가 아닙니다."); return; }
+    var target = others[n - 1];
+
+    var lines = photoLines(a);
+    var moved = lines[idx];
+    if (!moved) return;
+    lines.splice(idx, 1);
+    setPhotoLines(a, lines);
+    if (a._redrawPhotos) a._redrawPhotos();
+
+    var tLines = photoLines(target);
+    tLines.push(moved);
+    setPhotoLines(target, tLines);
+    if (target._redrawPhotos) target._redrawPhotos();
+
+    saveArticleEdit(a);
+    saveArticleEdit(target);
+  }
+
+  // 업로드: payload 를 만들어 큐에 넣는다. 서버가 사진 셀에 줄을 추가하고 스냅샷을 재게시한다.
+  // 기사 행이 시트에 있어야 사진을 붙일 수 있으므로 새 기사는 먼저 저장해야 한다.
+  function uploadPhoto(a, chosenFile) {
+    if (!requireSession()) return;
+    if (a._unsavedNew) { alert("새 기사는 '이 기사 저장'을 먼저 누른 뒤 사진을 올려 주세요."); return; }
+    var id = a.id;
+    if (preparingUploads[id] || uploading[id]) {
+      alert("이 기사의 사진 업로드를 먼저 마쳐 주세요.");
+      return;
+    }
+    preparingUploads[id] = true;
+    API.fileToUploadPayload(chosenFile, id, "")
+      .then(function (payload) { return WriteQueue.enqueue("uploadPhoto", payload); })
+      .then(function () { uploading[id] = true; })
+      .catch(function (err) { alert("사진 업로드를 시작할 수 없습니다: " + (err.message || err)); })
+      .finally(function () {
+        delete preparingUploads[id];
+        WriteQueue.getAllRecords().then(updateSaveState).catch(function () {});
+      });
+  }
+
+  // 업로드 완료(app.js 의 onQueueDone). 콘솔을 다시 그리면 저장하지 않은 편집이 사라지므로
+  // 서버가 시트에 붙인 것과 같은 줄을 화면의 사진 목록에도 더하기만 한다.
+  function photoUploaded(rec, res) {
+    uploadsDone++;
+    var a = articlesById[rec.payload.articleId];
+    if (!a || !a._addPhoto || !res || !res.embedUrl) return;
+    var shown = photoLines(a).some(function (line) {
+      return API._normalizePhotoUrl(parsePhotoLine(line).src) === res.embedUrl;
+    });
+    if (!shown) a._addPhoto(composePhotoLine(res.embedUrl, rec.payload.caption));
+  }
+
   function addArticle(ul) {
     var id = "a" + Date.now();
     var a = {
       id: id, title: "새 기사", subtitle: "", section: "", lede: "", body: "",
-      source: "", keywords: [], photos: [], image: "", color: "", published: true,
-      _photosRaw: ""
+      source: "", author: "", keywords: [], photos: [], image: "", published: true,
+      _photosRaw: "", _unsavedNew: true
     };
     articlesById[id] = a;
     draft.order.push(id);
     draft.colors[id] = "";
-    markDirty();
+    markDirty(a);
     redrawOrder();
     var item = buildEditorItem(a);
     ul.insertBefore(item, ul.firstChild);
@@ -583,10 +825,23 @@ window.Admin = (function () {
   // 편집 내용을 서버 저장(saveArticle 액션) — 큐 경유
   function saveArticleEdit(a) {
     if (!requireSession()) return;
+    // 올리는 중에 저장하면 새 사진이 빠진 목록이 나중에 전송되어 시트의 사진을 지운다 → 올라간 뒤 저장
+    if (preparingUploads[a.id] || uploading[a.id]) {
+      saveAfterUpload[a.id] = true;
+      markDirty(a);
+      paintArticleSave(a.id);
+      return;
+    }
     var keywords = a._keywordsRaw != null
       ? a._keywordsRaw.split(/[,·]/).map(function (s) { return s.trim(); }).filter(Boolean).join(", ")
       : (a.keywords || []).join(", ");
     var photos = a._photosRaw != null ? a._photosRaw : photosToText(a.photos);
+    // id가 비어 있는데 제목+부제가 있으면 저장 전에 자동 생성(시트 재배치·숨김이 계속 매칭되도록)
+    if (!a.id && a.title && a.subtitle) {
+      a.id = "a" + Date.now();
+      articlesById[a.id] = a;
+      if (draft && draft.colors && !(a.id in draft.colors)) draft.colors[a.id] = "";
+    }
     var payload = {
       id: a.id,
       "제목": a.title || "",
@@ -595,12 +850,26 @@ window.Admin = (function () {
       "전문": a.lede || "",
       "본문": a.body || "",
       "출처": a.source || "",
+      "기자": a.author || "",
       "핵심어": keywords,
       "사진": photos,
-      "색상": a.color || "",
       "게시여부": a.published ? "TRUE" : "FALSE"
     };
-    enqueueWrite("saveArticle", payload);
+    enqueueWrite("saveArticle", payload, a);
+  }
+
+  function articleSaved(rec) {
+    var article = articlesById[rec.payload.id];
+    if (article) article._unsavedNew = false;
+  }
+
+  function paintArticleSave(id) {
+    var waiting = !!saveAfterUpload[id];
+    eachWithId(".editor-item", id, function (item) {
+      var btn = item.querySelector(".editor-item__actions .btn--primary");
+      btn.disabled = waiting;
+      btn.textContent = waiting ? "사진을 올린 뒤 저장" : "이 기사 저장";
+    });
   }
 
   function hideArticle(a, badge) {
@@ -609,7 +878,8 @@ window.Admin = (function () {
     a.published = false;
     paintBadge(badge, false);
     redrawOrder();
-    enqueueWrite("deleteArticle", { id: a.id });
+    WriteQueue.enqueue("deleteArticle", { id: a.id })
+      .catch(function (err) { saveFailed(a, err); }); // 숨김만 보내므로 다른 편집은 저장 안 됨으로 남긴다
   }
 
   function requireSession() {
@@ -621,10 +891,15 @@ window.Admin = (function () {
     return true;
   }
 
-  function enqueueWrite(action, payload) {
-    WriteQueue.enqueue(action, payload)
-      .then(function () { dirty = false; })
-      .catch(function (err) { alert("저장 요청을 시작할 수 없습니다: " + (err.message || err)); });
+  // payload 를 만든 시점까지가 저장분이다. 그 뒤에 고친 것은 다시 unsaved 에 들어간다
+  function enqueueWrite(action, payload, item) {
+    unsaved.delete(item);
+    return WriteQueue.enqueue(action, payload).catch(function (err) { saveFailed(item, err); });
+  }
+
+  function saveFailed(item, err) {
+    markDirty(item);
+    alert("저장 요청을 시작할 수 없습니다: " + (err.message || err));
   }
 
   function photosToText(photos) {
@@ -654,7 +929,7 @@ window.Admin = (function () {
     var table = document.createElement("table");
     table.className = "db-table";
 
-    var cols = ["id", "제목", "부제", "섹션", "전문", "본문", "출처", "핵심어", "색상", "게시"];
+    var cols = ["id", "제목", "부제", "섹션", "전문", "본문", "출처", "기자", "핵심어", "색상", "게시"];
     var thead = document.createElement("thead");
     var trh = document.createElement("tr");
     cols.forEach(function (c) {
@@ -675,10 +950,11 @@ window.Admin = (function () {
       tr.appendChild(tdClip(a.lede));
       tr.appendChild(tdClip(a.body));
       tr.appendChild(td(a.source));
+      tr.appendChild(td(a.author));
       tr.appendChild(td((a.keywords || []).join(", ")));
-      tr.appendChild(tdColor(a.color));
+      tr.appendChild(tdColor(draft.colors[a.id] || ""));
       var state = document.createElement("td");
-      state.appendChild(statusBadge(a.published));
+      state.appendChild(a.hiddenInSheet ? sheetHiddenBadge() : statusBadge(a.published));
       tr.appendChild(state);
       tbody.appendChild(tr);
     });
@@ -714,14 +990,11 @@ window.Admin = (function () {
       colors: colors
     };
 
-    WriteQueue.enqueue("saveSettings", payload)
+    enqueueWrite("saveSettings", payload, draft)
       .then(function (record) {
-        if (!saveQueue.some(function (entry) { return entry.id === record.id; })) {
+        if (record && !saveQueue.some(function (entry) { return entry.id === record.id; })) {
           saveQueue.push(record);
         }
-      })
-      .catch(function (err) {
-        alert("저장 요청을 시작할 수 없습니다: " + (err.message || err));
       })
       .finally(function () {
         enqueueing = false;
@@ -735,6 +1008,20 @@ window.Admin = (function () {
         && record.state !== "done";
     });
     setSaveButton(document.getElementById("admin-save-btn"));
+
+    // 다시 보내거나 정리해야 하는 업로드도 끝날 때까지 기사 저장을 보류한다
+    uploading = {};
+    records.forEach(function (r) {
+      if (r.action === "uploadPhoto" && r.state !== "done") {
+        uploading[r.payload.articleId] = true;
+      }
+    });
+    Object.keys(saveAfterUpload).forEach(function (id) {
+      if (preparingUploads[id] || uploading[id] || !articlesById[id] || !AdminSession.isLoggedIn()) return;
+      delete saveAfterUpload[id];
+      paintArticleSave(id);
+      saveArticleEdit(articlesById[id]);
+    });
   }
 
   function setSaveButton(saveBtn) {
@@ -803,11 +1090,12 @@ window.Admin = (function () {
       o.textContent = text;
       sel.appendChild(o);
     }
+    var current = (draft && draft.colors) ? (draft.colors[a.id] || "") : "";
     option("", "기본색(기본 순환)");
     TONE_NAMES.forEach(function (name, i) { option(Reader.toneHex(i), name); });
-    // 시트에 직접 적은 5색 밖의 색은 사라지지 않게 그대로 보여 준다
-    if (a.color && Reader.toneIndexOf(a.color) === -1) option(a.color, "시트에서 지정한 색 " + a.color);
-    sel.value = a.color ? (Reader.toneIndexOf(a.color) === -1 ? a.color : Reader.toneHex(Reader.toneIndexOf(a.color))) : "";
+    // 설정에 저장된 5색 밖의 색은 사라지지 않게 그대로 보여 준다
+    if (current && Reader.toneIndexOf(current) === -1) option(current, "지정한 색 " + current);
+    sel.value = current ? (Reader.toneIndexOf(current) === -1 ? current : Reader.toneHex(Reader.toneIndexOf(current))) : "";
     sel.addEventListener("change", function () { setArticleColor(a.id, sel.value); });
     return editorField(labelText, sel);
   }
@@ -869,6 +1157,8 @@ window.Admin = (function () {
     inAdmin: inAdmin,
     refresh: renderConsole,
     updateSaveState: updateSaveState,
-    _isDirty: function () { return dirty; }
+    photoUploaded: photoUploaded,
+    articleSaved: articleSaved,
+    _isDirty: function () { return unsaved.size > 0; }
   };
 })();

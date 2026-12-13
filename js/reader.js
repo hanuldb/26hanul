@@ -17,6 +17,8 @@ window.Reader = (function () {
   var viewMode = "article";   // "article"(기사별, 평면) | "section"(섹션별, 묶음)
   var orderedList = [];       // 현재 렌더 순서(보기 방식을 바꿔도 다시 섞지 않음)
   var UNCATEGORIZED = "기타"; // 섹션이 없는 기사 묶음 이름
+  var searchField = "title";  // "title"(기사명) | "author"(기자명) | "section"(섹션명)
+  var searchQuery = "";       // 현재 검색어(소문자 정규화 전의 원본)
 
   // 지면처럼 2단 편집, 좁은 화면은 1단
   var twoColumns = window.matchMedia("(min-width: 821px)");
@@ -30,6 +32,7 @@ window.Reader = (function () {
     statusEl = document.getElementById("reader-status");
     twoColumns.addEventListener("change", function () { blocks.forEach(placeCards); });
     setupViewMode();
+    setupSearch();
     setupLightbox();
     return load();
   }
@@ -51,10 +54,10 @@ window.Reader = (function () {
     layoutArticles(); // 데이터와 순서는 유지, 재배치만(재fetch·재셔플 없음)
   }
 
-  // 나눌 기사가 없으면 보기 방식 버튼도 보이지 않는다
-  function showViewMode(visible) {
-    var group = document.getElementById("reader-viewmode");
-    if (group) group.hidden = !visible;
+  // 기사가 없으면 검색과 보기 방식도 보이지 않는다
+  function showTools(visible) {
+    var tools = document.getElementById("reader-tools");
+    if (tools) tools.hidden = !visible;
   }
 
   function reflectViewModeButtons() {
@@ -68,6 +71,39 @@ window.Reader = (function () {
       bySection.classList.toggle("is-active", viewMode === "section");
       bySection.setAttribute("aria-pressed", viewMode === "section" ? "true" : "false");
     }
+  }
+
+  /* ---------- 기사 검색(기사명 / 기자명 / 섹션명) ---------- */
+  function setupSearch() {
+    var fieldEl = document.getElementById("search-field");
+    var inputEl = document.getElementById("search-input");
+    if (!fieldEl || !inputEl) return;
+    fieldEl.addEventListener("change", function () {
+      searchField = fieldEl.value || "title";
+      layoutArticles(); // 재fetch·재셔플 없이 이미 섞인 목록만 거른다
+    });
+    inputEl.addEventListener("input", function () {
+      searchQuery = inputEl.value || "";
+      layoutArticles();
+    });
+  }
+
+  // 한글을 자모로 풀어 비교한다. "성남"을 치는 도중의 "성나"도 맞아야 결과가 깜빡이지 않는다
+  function searchKey(text) {
+    return String(text || "").toLowerCase().normalize("NFD");
+  }
+
+  // 검색어가 비어 있으면 그대로, 아니면 선택한 기준으로 부분 일치(대소문자 무시) 필터
+  function filterBySearch(list) {
+    var q = searchKey(searchQuery.trim().replace(/[ㄱ-ㅣ]+$/, "")); // 아직 글자가 안 된 끝 자모는 뺀다
+    if (!q) return list;
+    return list.filter(function (a) {
+      var value;
+      if (searchField === "author") value = a.author;
+      else if (searchField === "section") value = a.section;
+      else value = a.title;
+      return searchKey(value).indexOf(q) !== -1;
+    });
   }
 
   function setStatus(msg, kind) {
@@ -114,7 +150,7 @@ window.Reader = (function () {
         // 정적 읽기 + 캐시 모두 실패 → 기존 화면이 있으면 보존
         if (!state.articles.length) {
           gridEl.innerHTML = "";
-          showViewMode(false);
+          showTools(false);
           setStatus("기사를 불러오지 못했습니다. 잠시 후 새로고침해 주세요. (" + (err.message || err.code || "오류") + ")", "error");
         } else {
           setStatus("최신 데이터를 가져오지 못했습니다. 이전 내용을 표시합니다.", "error");
@@ -198,7 +234,7 @@ window.Reader = (function () {
   function render() {
     if (!gridEl) return;
 
-    showViewMode(state.articles.length > 0);
+    showTools(state.articles.length > 0);
     if (!state.articles.length) {
       blocks = [];
       orderedList = [];
@@ -214,16 +250,31 @@ window.Reader = (function () {
 
   function layoutArticles() {
     if (!orderedList.length) return;
+    var list = filterBySearch(orderedList);
+
+    // 검색 결과가 없으면 격자를 비우고 안내만 남긴다
+    if (!list.length) {
+      blocks = [];
+      gridEl.innerHTML = "";
+      gridEl.classList.remove("article-grid--sections");
+      setStatus("검색 결과가 없습니다.", "empty");
+      return;
+    }
+    // 결과가 있으면 검색으로 인한 안내는 지운다(이전 로드 상태는 건드리지 않음)
+    if (statusEl && statusEl.classList.contains("is-empty")) setStatus("");
+
     gridEl.innerHTML = "";
     gridEl.classList.toggle("article-grid--sections", viewMode === "section");
-    if (viewMode === "section") renderSections(orderedList);
-    else renderFlat(orderedList);
+    if (viewMode === "section") renderSections(list);
+    else renderFlat(list);
     blocks.forEach(placeCards);
   }
 
   function paintedCard(article, index, headingTag) {
     var card = renderCard(article, headingTag);
-    paintBlock(card, article.color, state.settings ? state.settings.blockColor : "", index);
+    // 기사별 색은 설정 시트의 colors 맵(기사 id 기준)에서 가져온다
+    var perArticle = (state.settings && state.settings.colors) ? state.settings.colors[article.id] : "";
+    paintBlock(card, perArticle || "", state.settings ? state.settings.blockColor : "", index);
     return card;
   }
 
@@ -327,7 +378,7 @@ window.Reader = (function () {
       appendBodyLine(ft, line, photos, a.id);
     });
     inner.appendChild(ft);
-    if (a.source) inner.appendChild(renderByline(a.source));
+    if (a.source || a.author) inner.appendChild(renderByline(a.source, a.author));
     detail.appendChild(inner);
     body.appendChild(detail);
 
@@ -517,14 +568,46 @@ window.Reader = (function () {
     if (lb && lb.overlay.open) lb.overlay.close();
   }
 
-  // 지면 바이라인: "27기 ○○○ 기자  mail@…" → 이름은 고딕, 메일은 이탤릭 명조
-  function renderByline(source) {
+  // 지면 바이라인: 글쓴이(기자)는 "글 OOO" 로, 출처는 아래 줄에.
+  //   출처: "27기 ○○○ 기자  mail@…" → 이름은 고딕, 메일은 이탤릭 명조
+  function renderByline(source, author) {
+    var wrap = el("div", "detail__byline");
+    author = String(author || "").trim();
+    if (author) wrap.appendChild(el("p", "detail__author", "글 " + author));
+    if (typeof source === "string" && source.trim()) {
+      var sources = source.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+      sources.forEach(function (line, index) { wrap.appendChild(renderSourceLine(line, index === 0)); });
+    }
+    return wrap;
+  }
+
+  function renderSourceLine(source, first) {
     var p = el("p", "detail__source");
-    var m = /^(.*?)\s*(\S+@\S+)$/.exec(source);
-    var name = m ? m[1] : source;
-    p.appendChild(document.createTextNode(/기자/.test(name) ? name : "출처 · " + name));
-    if (m) p.appendChild(el("em", "", m[2]));
+    if (first) p.appendChild(document.createTextNode("출처 · "));
+    var labeled = /^(.+?)\s*\|\s*(https?:\/\/[^\s<>"\[\]]+)$/i.exec(source);
+    if (labeled) {
+      p.appendChild(sourceLink(labeled[2], labeled[1].trim()));
+      return p;
+    }
+    var links = /https?:\/\/[^\s<>"()[\]]+/gi;
+    var offset = 0;
+    var match;
+    while ((match = links.exec(source))) {
+      p.appendChild(document.createTextNode(source.slice(offset, match.index)));
+      var url = match[0].replace(/[.,;!?]+$/, "");
+      p.appendChild(sourceLink(url, url));
+      offset = match.index + url.length;
+    }
+    p.appendChild(document.createTextNode(source.slice(offset)));
     return p;
+  }
+
+  function sourceLink(url, label) {
+    var link = el("a", "", label);
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    return link;
   }
 
   /* 홈 버튼: 모든 아코디언 접고 맨 위로 + 재셔플 */

@@ -134,11 +134,12 @@ window.API = (function () {
       lede: a["전문"] || a.lede || "",          // 전문 = 기사 도입부(리드)
       body: a["본문"] || a.body || "",
       source: a["출처"] || a.source || "",
+      author: String(a["기자"] || a.author || "").trim(), // 기자(글쓴이). 출처와 다름
       keywords: kw,
       photos: photos,                            // [{ src, caption }]
       image: photos.length ? photos[0].src : "", // 하위호환(첫 장)
-      color: normalizeColor(a["색상"] || a.color || ""), // 기사별 개별 색상(없으면 전역색 사용)
       section: String(a["섹션"] || a.section || "").trim(), // 기사 범주(비면 기타). 섹션별 보기에 사용
+      hiddenInSheet: a.hiddenInSheet === true,   // 관리자 목록 전용: 시트에서 직접 숨긴 행
       published: toBool(a["게시여부"] != null ? a["게시여부"] : (a.published != null ? a.published : true))
     };
   }
@@ -201,8 +202,25 @@ window.API = (function () {
       headerTitle: obj.headerTitle || "SUNGNAM HIGH SCHOOL",
       issueDate: obj.issueDate || "",
       blockColor: normalizeColor(obj.blockColor) || "#2e7d32",
-      order: parseOrder(obj.order)
+      order: parseOrder(obj.order),
+      colors: parseColors(obj.colors)
     };
+  }
+
+  // 기사별 색상 맵 { id: "#hex" }. 설정 시트에서 JSON 문자열로 오거나, 이전 스냅샷에서 객체로 올 수 있음
+  function parseColors(raw) {
+    var src = raw;
+    if (typeof raw === "string") {
+      if (!raw.trim()) return {};
+      try { src = JSON.parse(raw); } catch (e) { return {}; }
+    }
+    if (!src || typeof src !== "object") return {};
+    var out = {};
+    Object.keys(src).forEach(function (id) {
+      var c = normalizeColor(src[id]);
+      if (c) out[id] = c;
+    });
+    return out;
   }
 
   function parseOrder(order) {
@@ -281,6 +299,48 @@ window.API = (function () {
     }
   }
 
+  /* ---------- 사진 업로드 payload 생성 ---------- */
+
+  // 업로드 가능한 사진 최대 용량(약 5 MB). 서버(Code.gs)와 동일하게 유지한다.
+  var MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+
+  /*
+   * fileToUploadPayload(file, articleId, caption)
+   *   File/Blob 을 uploadPhoto 액션용 payload 로 변환한다.
+   *   - 전송 전에 용량(MAX_PHOTO_BYTES)을 먼저 검사해 초과 시 거부(ApiError).
+   *   - FileReader 로 base64 로 읽어 { filename, mimeType, base64, articleId, caption } 로 resolve.
+   */
+  function fileToUploadPayload(file, articleId, caption) {
+    return new Promise(function (resolve, reject) {
+      if (!file) {
+        reject(new ApiError("BAD_REQUEST", "업로드할 파일이 없습니다."));
+        return;
+      }
+      if (file.size > MAX_PHOTO_BYTES) {
+        var mb = (MAX_PHOTO_BYTES / (1024 * 1024)).toFixed(0);
+        reject(new ApiError("BAD_REQUEST", "사진 용량이 너무 큽니다. 최대 " + mb + " MB까지 업로드할 수 있습니다."));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () {
+        reject(new ApiError("PARSE", "사진 파일을 읽지 못했습니다."));
+      };
+      reader.onload = function () {
+        var result = String(reader.result || "");
+        var comma = result.indexOf(",");
+        var base64 = comma >= 0 ? result.slice(comma + 1) : result; // data URL 접두부 제거
+        resolve({
+          filename: String(file.name || "photo"),
+          mimeType: String(file.type || "application/octet-stream"),
+          base64: base64,
+          articleId: String(articleId || ""),
+          caption: String(caption || "")
+        });
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   /* ---------- 로그인 (서버 측 비밀번호 검증) ---------- */
   function login(password) {
     return postToScript({ action: "login", password: String(password || "") })
@@ -297,6 +357,8 @@ window.API = (function () {
     getSettings: getSettings,
     postToScript: postToScript,
     login: login,
+    MAX_PHOTO_BYTES: MAX_PHOTO_BYTES,
+    fileToUploadPayload: fileToUploadPayload,
     _readCache: readCache,
     _normalizeArticle: normalizeArticle,
     _normalizeSettings: normalizeSettings,

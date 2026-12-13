@@ -85,7 +85,13 @@ window.App = (function () {
     WriteQueue.onChange(renderToast);
 
     // 저장 성공/실패 훅(일시 알림)
-    window.onQueueDone = function () {
+    window.onQueueDone = function (rec, res) {
+      if (rec.action === "uploadPhoto") {
+        Admin.photoUploaded(rec, res);
+        flash("사진을 올렸습니다 · 게시에 반영됩니다(수십 초 내).", "success");
+        return;
+      }
+      if (rec.action === "saveArticle") Admin.articleSaved(rec);
       flash("저장 완료 · 변경사항이 게시에 반영됩니다(수십 초 내).", "success");
     };
     window.onQueueError = function (rec, err) {
@@ -108,6 +114,9 @@ window.App = (function () {
       var cls = "queue-toast__item";
       var msg;
 
+      // 서버가 알려준 실제 실패 이유(있으면 함께 표시 → 원인 진단용)
+      var reason = rec.lastError && rec.lastError.message ? rec.lastError.message : "";
+
       switch (rec.state) {
         case "sending":
           cls += " is-pending"; msg = "변경사항을 전송하고 있습니다…"; break;
@@ -128,6 +137,14 @@ window.App = (function () {
       p.textContent = msg;
       item.appendChild(p);
 
+      // 실패 상태에서는 서버가 준 상세 이유를 작게 덧붙인다(예: GitHub 커밋 실패 HTTP 409)
+      if ((rec.state === "manual" || rec.state === "retry") && reason) {
+        var detail = document.createElement("div");
+        detail.className = "queue-toast__reason";
+        detail.textContent = "원인: " + reason;
+        item.appendChild(detail);
+      }
+
       if (rec.state === "manual" || rec.state === "conflict") {
         var retry = document.createElement("button");
         retry.className = "btn btn--primary";
@@ -138,7 +155,6 @@ window.App = (function () {
         var discard = document.createElement("button");
         discard.className = "btn btn--danger";
         discard.textContent = "폐기";
-        discard.style.marginLeft = "6px";
         discard.addEventListener("click", function () {
           if (confirm("이 저장 요청을 폐기할까요? 변경사항이 서버에 반영되지 않습니다.")) {
             WriteQueue.discard(rec.id);
