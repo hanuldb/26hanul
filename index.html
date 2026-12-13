@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600&family=Gowun+Batang:wght@400;700&family=Nanum+Gothic:wght@400;700&family=Nanum+Pen+Script&display=swap" />
-  <link rel="stylesheet" href="css/styles.css?v=20261213-photo-release" />
+  <link rel="stylesheet" href="css/styles.css?v=20261214-unify" />
 </head>
 <body>
   <!-- ===== 제호 위 띠 (스크롤해도 고정) ===== -->
@@ -61,6 +61,10 @@
   <main class="layout">
     <!-- ===== 열람 탭 ===== -->
     <section id="reader-view" class="view view--active" aria-label="기사 열람">
+      <div class="reader__viewmode" id="reader-viewmode" role="group" aria-label="보기 방식">
+        <button type="button" class="reader__viewmode-btn is-active" id="viewmode-article" aria-pressed="true">기사별</button>
+        <button type="button" class="reader__viewmode-btn" id="viewmode-section" aria-pressed="false">섹션별</button>
+      </div>
       <div class="reader__status" id="reader-status" role="status" aria-live="polite"></div>
       <div class="article-grid" id="article-grid">
         <!-- 기사 블록이 여기에 렌더링됩니다 -->
@@ -91,7 +95,7 @@
 
       <!-- 관리자 콘솔(로그인 후) -->
       <div class="admin-console" id="admin-console" hidden>
-        <!-- Task 8에서 채워집니다 -->
+        <!-- js/admin.js renderConsole 이 채웁니다 -->
       </div>
     </section>
   </main>
@@ -101,10 +105,10 @@
   </footer>
 
   <!-- 모듈 스크립트: 로드 순서 유지 -->
-  <script src="js/api.js?v=20261213-photo-release"></script>
-  <script src="js/queue.js"></script>
-  <script src="js/reader.js?v=20261213-photo-release"></script>
-  <script src="js/admin.js?v=20261213-photo-release"></script>
-  <script src="js/app.js?v=20261213-admin"></script>
+  <script src="js/api.js?v=20261214-improve"></script>
+  <script src="js/queue.js?v=20261214-improve"></script>
+  <script src="js/reader.js?v=20261214-unify"></script>
+  <script src="js/admin.js?v=20261214-unify"></script>
+  <script src="js/app.js?v=20261214-improve"></script>
 </body>
 </html>
