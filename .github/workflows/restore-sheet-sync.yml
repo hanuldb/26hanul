@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Enable and start the sheet sync
+      - name: Enable the sheet sync
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -35,6 +35,3 @@ jobs:
               exit 1
               ;;
           esac
-
-          gh api --method POST "$workflow/dispatches" --silent \
-            -f ref=main -F 'inputs[rebuild]=false'
