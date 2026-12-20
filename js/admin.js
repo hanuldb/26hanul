@@ -284,8 +284,12 @@ window.Admin = (function () {
 
     var saveBtn = button("", "btn btn--primary", onSave);
     saveBtn.id = "admin-save-btn";
-    setSaveButton(saveBtn);
     actions.appendChild(saveBtn);
+
+    var publishBtn = button("시트 변경 게시", "btn", publishSheet);
+    publishBtn.id = "admin-publish-sheet-btn";
+    actions.appendChild(publishBtn);
+    setSaveButtons(saveBtn, publishBtn);
 
     actions.appendChild(button("열람으로 돌아가기", "btn btn--ghost", function () {
       App.showReader();
@@ -936,7 +940,7 @@ window.Admin = (function () {
   }
 
   function saveFailed(item, err) {
-    markDirty(item);
+    if (item) markDirty(item);
     alert("저장 요청을 시작할 수 없습니다: " + (err.message || err));
   }
 
@@ -1012,10 +1016,6 @@ window.Admin = (function () {
       website.setCustomValidity(value && !API.normalizeWebsiteUrl(value) ? "http:// 또는 https://로 시작하는 주소를 입력해 주세요." : "");
       if (!website.reportValidity()) return;
     }
-    enqueueing = true;
-    var saveBtn = document.getElementById("admin-save-btn");
-    setSaveButton(saveBtn);
-
     // 빈 값으로 저장하면 기본색(기본 블록 색상 또는 5색 순환)을 따른다
     var colors = {};
     Object.keys(draft.colors || {}).forEach(function (id) {
@@ -1033,7 +1033,18 @@ window.Admin = (function () {
       payload[key] = draft.pageCopy[key].trim();
     });
 
-    enqueueWrite("saveSettings", payload, draft)
+    queueSettings(payload, draft);
+  }
+
+  function publishSheet() {
+    if (!requireSession() || enqueueing || saveQueue.length) return;
+    queueSettings({});
+  }
+
+  function queueSettings(payload, item) {
+    enqueueing = true;
+    setSaveButtons();
+    enqueueWrite("saveSettings", payload, item)
       .then(function (record) {
         if (record && !saveQueue.some(function (entry) { return entry.id === record.id; })) {
           saveQueue.push(record);
@@ -1041,7 +1052,7 @@ window.Admin = (function () {
       })
       .finally(function () {
         enqueueing = false;
-        setSaveButton(document.getElementById("admin-save-btn"));
+        setSaveButtons();
       });
   }
 
@@ -1057,7 +1068,7 @@ window.Admin = (function () {
       return (record.action === "saveSettings" || record.action === "saveArticle" || record.action === "deleteArticle")
         && record.state !== "done";
     });
-    setSaveButton(document.getElementById("admin-save-btn"));
+    setSaveButtons();
 
     // 다시 보내거나 정리해야 하는 업로드도 끝날 때까지 기사 저장을 보류한다
     uploading = {};
@@ -1074,12 +1085,15 @@ window.Admin = (function () {
     });
   }
 
-  function setSaveButton(saveBtn) {
-    if (!saveBtn) return;
+  function setSaveButtons(saveBtn, publishBtn) {
+    saveBtn = saveBtn || document.getElementById("admin-save-btn");
+    publishBtn = publishBtn || document.getElementById("admin-publish-sheet-btn");
+    if (!saveBtn || !publishBtn) return;
     var blocked = saveQueue.some(function (record) {
       return record.state === "manual" || record.state === "conflict";
     });
     saveBtn.disabled = enqueueing || saveQueue.length > 0;
+    publishBtn.disabled = saveBtn.disabled;
     saveBtn.textContent = blocked ? "저장 확인 필요" : (saveBtn.disabled ? "저장 중…" : "변경사항 저장");
   }
 

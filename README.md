@@ -206,6 +206,12 @@ GitHub REST API는 추가 비용/구독이 없습니다(인증 요청 시간당 
 
 ---
 
+### 시트를 직접 수정할 때
+
+- 기사와 설정 시트의 변경은 [Sync sheet to Pages](https://github.com/hanuldb/26hanul/actions/workflows/sync-sheet.yml)에서 10분 간격으로 확인합니다. 공개 기사나 설정이 바뀌면 두 데이터 파일을 한 커밋에 담아 Pages 배포를 요청합니다. 예약 실행과 Pages 배포에 걸리는 시간은 달라질 수 있습니다.
+- 바로 게시하려면 관리자 콘솔에서 **시트 변경 게시**를 누릅니다. 현재 시트의 공개 기사와 설정을 게시합니다. GitHub의 워크플로 화면에서도 **Run workflow**를 눌러 바로 실행할 수 있습니다.
+- 예약 실행이 중지되면 워크플로 화면에서 다시 활성화합니다. 공개 저장소에 60일간 활동이 없으면 GitHub가 예약 실행을 중지할 수 있습니다. [GitHub 예약 실행 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+
 ## 7. 300명 동시 접속 대응 — 설계와 검증
 
 ### 적용된 안전장치 (쓰기 경로)

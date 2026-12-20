@@ -1,0 +1,52 @@
+name: Sync sheet to Pages
+
+on:
+  schedule:
+    - cron: '7-57/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: sync-sheet-to-pages
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+
+      - name: Read published articles and settings
+        run: python3 scripts/sync_sheet.py
+
+      - name: Commit changed snapshots and request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! git diff --quiet -- data/articles.json data/settings.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add -- data/articles.json data/settings.json
+            git commit -m 'Sync published articles and settings from Sheets'
+            git push origin HEAD:refs/heads/main
+          fi
+
+          head="$(git rev-parse HEAD)"
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            last_build="$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.commit, .status] | join(" ")')"
+            case "$last_build" in
+              "$head built"|"$head building"|"$head queued")
+                echo 'The current revision is already built or queued.'
+                exit 0
+                ;;
+            esac
+          fi
+
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" --silent
