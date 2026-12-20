@@ -17,7 +17,7 @@ window.API = (function () {
    * --------------------------------------------------------- */
   var CONFIG = {
     // 배포 URL이 바뀌면 갱신하세요 (README 참조).
-    APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbyPcq_pzALyka5hZRobYy5weE6YL26iw-6bhqM65GI-Wyun2a6KVJjFMBoy6ZeeeyuZSA/exec",
+    APPS_SCRIPT_URL: "https://script.google.com/macros/s/AKfycbw2lgyk2roTdA-YZVJPVNToVRIgXt1G5FN1FsPBqcqsLnAJzodlNsH_mRsauymT9KgHoA/exec",
     DATA_BASE: "data/",
     DATA_MIRROR_BASE: "https://raw.githubusercontent.com/hanuldb/26hanul/main/data/",
     READ_TIMEOUT_MS: 8000,   // 읽기 타임아웃
