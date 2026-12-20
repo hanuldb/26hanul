@@ -248,24 +248,20 @@ window.Reader = (function () {
       .getPropertyValue("--tone-" + (index % TONE_COUNT + 1)).trim();
   }
 
-  /* ---------- 정렬: 설정 order 우선, 나머지는 무작위 ---------- */
+  /* ---------- 정렬: 관리자 지정 순서, 이어서 시트 순서 ---------- */
   function orderArticles(articles, order) {
-    var shuffled = shuffle(articles.slice());
-    if (!order || !order.length) return shuffled;
+    if (!order || !order.length) return shuffle(articles.slice());
 
-    var byId = {};
-    shuffled.forEach(function (a) { byId[a.id] = a; });
-
+    var remaining = new Map(articles.map(function (article) {
+      return [article.id, article];
+    }));
     var ordered = [];
-    var used = {};
     order.forEach(function (id) {
-      if (byId[id] && !used[id]) { ordered.push(byId[id]); used[id] = true; }
+      if (!remaining.has(id)) return;
+      ordered.push(remaining.get(id));
+      remaining.delete(id);
     });
-    // order 에 없는 기사는 무작위 순서로 뒤에 붙임
-    shuffled.forEach(function (a) {
-      if (!used[a.id]) ordered.push(a);
-    });
-    return ordered;
+    return ordered.concat(Array.from(remaining.values()));
   }
 
   // Fisher–Yates 셔플
@@ -415,7 +411,9 @@ window.Reader = (function () {
       appendBodyLine(ft, line, photos);
     });
     detail.appendChild(ft);
-    if (a.source || a.author) detail.appendChild(renderByline(a.source, a.author));
+    if (a.author) detail.appendChild(el("p", "detail__byline", "글 " + a.author));
+    var sources = String(a.source || "").trim();
+    if (sources) detail.appendChild(renderSources(sources));
     if (a.keywords && a.keywords.length) {
       var kwWrap = el("div", "article-card__keywords");
       a.keywords.forEach(function (k) { kwWrap.appendChild(el("span", "keyword", k)); });
@@ -645,38 +643,35 @@ window.Reader = (function () {
     if (lb && lb.overlay.open) lb.overlay.close();
   }
 
-  // 지면 바이라인: 글쓴이(기자)는 "글 OOO" 로, 출처는 아래 줄에.
-  //   출처: "27기 ○○○ 기자  mail@…" → 이름은 고딕, 메일은 이탤릭 명조
-  function renderByline(source, author) {
-    var wrap = el("div", "detail__byline");
-    author = String(author || "").trim();
-    if (author) wrap.appendChild(el("p", "detail__author", "글 " + author));
-    if (typeof source === "string" && source.trim()) {
-      var sources = source.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean);
-      sources.forEach(function (line, index) { wrap.appendChild(renderSourceLine(line, index === 0)); });
-    }
-    return wrap;
+  function renderSources(source) {
+    var section = el("section", "detail__references");
+    section.setAttribute("aria-label", "출처");
+    section.appendChild(el("p", "detail__references-title", "출처"));
+    var list = el("ul", "detail__references-list");
+    source.split(/\r?\n/).map(function (line) { return line.trim(); }).filter(Boolean)
+      .forEach(function (line) { list.appendChild(renderSourceLine(line)); });
+    section.appendChild(list);
+    return section;
   }
 
-  function renderSourceLine(source, first) {
-    var p = el("p", "detail__source");
-    if (first) p.appendChild(document.createTextNode("출처 · "));
+  function renderSourceLine(source) {
+    var item = el("li", "detail__source");
     var labeled = /^(.+?)\s*\|\s*(https?:\/\/[^\s<>"\[\]]+)$/i.exec(source);
     if (labeled) {
-      p.appendChild(sourceLink(labeled[2], labeled[1].trim()));
-      return p;
+      item.appendChild(sourceLink(labeled[2], labeled[1].trim()));
+      return item;
     }
     var links = /https?:\/\/[^\s<>"()[\]]+/gi;
     var offset = 0;
     var match;
     while ((match = links.exec(source))) {
-      p.appendChild(document.createTextNode(source.slice(offset, match.index)));
+      item.appendChild(document.createTextNode(source.slice(offset, match.index)));
       var url = match[0].replace(/[.,;!?]+$/, "");
-      p.appendChild(sourceLink(url, url));
+      item.appendChild(sourceLink(url, url));
       offset = match.index + url.length;
     }
-    p.appendChild(document.createTextNode(source.slice(offset)));
-    return p;
+    item.appendChild(document.createTextNode(source.slice(offset)));
+    return item;
   }
 
   function sourceLink(url, label) {

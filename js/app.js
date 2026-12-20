@@ -31,14 +31,14 @@ window.App = (function () {
   // 관리자 → 열람 전환. 관리자 영역을 떠날 때 저장 안 한 편집 확인 후 세션 파기.
   // 반환: 떠났으면 true, 사용자가 취소하면 false(현재 화면 유지).
   function showReader() {
-    if (adminView.classList.contains("view--active")) {
-      if (Admin.leave && !Admin.leave()) return false;
-    }
+    var fromAdmin = adminView.classList.contains("view--active");
+    if (fromAdmin && Admin.leave && !Admin.leave()) return false;
     readerView.classList.add("view--active");
     readerView.hidden = false;
     adminView.classList.remove("view--active");
     adminView.hidden = true;
     gearBtn.setAttribute("aria-pressed", "false");
+    if (fromAdmin) Reader.refresh();
     return true;
   }
 
@@ -53,8 +53,7 @@ window.App = (function () {
 
   function onHome() {
     if (adminView.classList.contains("view--active")) {
-      // 관리자 화면이면 열람으로 복귀하며 최신 데이터 반영(취소 시 머무름)
-      if (showReader()) Reader.refresh();
+      showReader();
     } else {
       Reader.goHome();
     }

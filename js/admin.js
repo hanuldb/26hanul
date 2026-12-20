@@ -595,7 +595,7 @@ window.Admin = (function () {
     fields.appendChild(editorTextarea("전문", a.lede, function (v) { a.lede = v; markDirty(a); }));
     fields.appendChild(editorTextarea("본문", a.body, function (v) { a.body = v; markDirty(a); }));
     fields.appendChild(editorText("기자(글쓴이)", a.author, function (v) { a.author = v; markDirty(a); }));
-    fields.appendChild(editorTextarea("출처 (자료별로 한 줄)", a.source, function (v) { a.source = v; markDirty(a); }));
+    fields.appendChild(editorTextarea("출처 (한 줄에 하나, 링크는 자료명 | URL)", a.source, function (v) { a.source = v; markDirty(a); }));
     fields.appendChild(editorText("핵심어(쉼표 구분)", (a.keywords || []).join(", "), function (v) { a._keywordsRaw = v; markDirty(a); }));
     fields.appendChild(buildPhotoManager(a));
 

@@ -544,23 +544,37 @@ body:has(#admin-view:not([hidden])) .nameplate { display: none; }
 
 .detail__fulltext { padding-top: 14px; }
 
-/* 바이라인: 오른쪽 끝, 고딕 이름 + 이탤릭 명조 메일. 글쓴이가 있으면 출처는 한 단계 낮춘다 */
 .detail__byline {
-  margin-top: 12px;
+  margin: 12px 0 0;
   color: var(--ink);
   font-size: 0.92rem;
   font-weight: 700;
   text-align: right;
   overflow-wrap: anywhere;
 }
-.detail__byline p { margin: 0; }
-.detail__byline .detail__source {
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: 0.86rem;
-  font-weight: 400;
+
+.detail__references {
+  margin-block: 18px 8px;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-.detail__source a { color: inherit; text-underline-offset: 0.17em; }
+
+.detail__references-title {
+  margin: 0 0 4px;
+  font-weight: 700;
+}
+
+.detail__references-list {
+  margin: 0;
+  padding-inline-start: 1.3em;
+}
+
+.detail__source + .detail__source { margin-block-start: 4px; }
+.detail__source a { color: inherit; text-decoration: underline; text-underline-offset: 0.17em; }
 
 /* ===== 버튼 공통 =====
    .btn(기본) + --primary / --ghost / --danger(뜻) + --small / --icon(크기) */
