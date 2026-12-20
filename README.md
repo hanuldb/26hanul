@@ -210,7 +210,8 @@ GitHub REST API는 추가 비용/구독이 없습니다(인증 요청 시간당 
 
 - 기사와 설정 시트의 변경은 [Sync sheet to Pages](https://github.com/hanuldb/26hanul/actions/workflows/sync-sheet.yml)에서 10분 간격으로 확인합니다. 공개 기사나 설정이 바뀌면 두 데이터 파일을 한 커밋에 담아 Pages 배포를 요청합니다. 예약 실행과 Pages 배포에 걸리는 시간은 달라질 수 있습니다.
 - 바로 게시하려면 관리자 콘솔에서 **시트 변경 게시**를 누릅니다. 현재 시트의 공개 기사와 설정을 게시합니다. GitHub의 워크플로 화면에서도 **Run workflow**를 눌러 바로 실행할 수 있습니다.
-- 예약 실행이 중지되면 워크플로 화면에서 다시 활성화합니다. 공개 저장소에 60일간 활동이 없으면 GitHub가 예약 실행을 중지할 수 있습니다. [GitHub 예약 실행 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
+- Apps Script에 [SheetSync.gs](apps-script/SheetSync.gs)를 추가하고 `installSheetSyncMonitor`를 게시 담당 계정으로 한 번 실행합니다. 시트의 공개 기사나 설정이 바뀌면 5분 간격 확인에서 이를 감지합니다. [복구 워크플로](https://github.com/hanuldb/26hanul/actions/workflows/restore-sheet-sync.yml)가 멈춘 예약을 다시 켜고, 이번 변경도 게시하도록 요청합니다. 설치에는 기존 게시용 `GITHUB_TOKEN`을 사용합니다.
+- 게시를 의도적으로 멈추려면 Apps Script의 `monitorSheetSync` 트리거도 중지합니다. 공개 저장소에 60일간 활동이 없으면 GitHub가 예약 실행을 중지할 수 있습니다. [GitHub 예약 실행 문서](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
 ## 7. 300명 동시 접속 대응 — 설계와 검증
 

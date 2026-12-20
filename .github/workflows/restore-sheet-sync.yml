@@ -1,0 +1,40 @@
+name: Restore sheet sync
+
+on:
+  repository_dispatch:
+    types: [sheet-updated]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: restore-sheet-sync
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Enable and start the sheet sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/sync-sheet.yml"
+          state="$(gh api "$workflow" --jq .state)"
+          case "$state" in
+            active)
+              echo 'Sheet sync is already active.'
+              ;;
+            disabled_inactivity|disabled_manually)
+              gh api --method PUT "$workflow/enable" --silent
+              echo "Re-enabled sheet sync from $state."
+              ;;
+            *)
+              echo "Unexpected sheet sync workflow state: $state" >&2
+              exit 1
+              ;;
+          esac
+
+          gh api --method POST "$workflow/dispatches" --silent \
+            -f ref=main -F 'inputs[rebuild]=false'

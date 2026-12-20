@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '7-57/10 * * * *'
   workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Request a Pages build even when the current revision is published
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -29,6 +34,7 @@ jobs:
       - name: Commit changed snapshots and request a Pages build
         env:
           GH_TOKEN: ${{ github.token }}
+          FORCE_BUILD: ${{ inputs.rebuild == true }}
         run: |
           if ! git diff --quiet -- data/articles.json data/settings.json; then
             git config user.name 'github-actions[bot]'
@@ -39,7 +45,7 @@ jobs:
           fi
 
           head="$(git rev-parse HEAD)"
-          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+          if [ "$FORCE_BUILD" != true ]; then
             last_build="$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.commit, .status] | join(" ")')"
             case "$last_build" in
               "$head built"|"$head building"|"$head queued")
